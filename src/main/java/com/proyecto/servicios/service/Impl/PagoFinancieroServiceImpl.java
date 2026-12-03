@@ -53,7 +53,6 @@ public class PagoFinancieroServiceImpl implements PagoFinancieroService {
     private static final Pattern PATRON_TELEFONO_10 = Pattern.compile("^\\d{10}$");
     private static final Pattern PATRON_NUMERICO = Pattern.compile("^\\d{4,40}$");
     private static final Pattern PATRON_REFERENCIA_ALFANUM = Pattern.compile("^[A-Za-z0-9\\-_]{4,100}$");
-    private static final Pattern PATRON_REFERENCIA_LETRAS_SERVICIO = Pattern.compile("^[A-Za-z]{15,36}$");
     private static final String NOMBRE_CLIENTE_DEFECTO = "Estimado Cliente";
 
     private final TransaccionPersistenceHelper persistenceHelper;
@@ -496,10 +495,8 @@ public class PagoFinancieroServiceImpl implements PagoFinancieroService {
 
         boolean valida = switch (tipoRef) {
             case "t", "telefono" -> PATRON_TELEFONO_10.matcher(refLimpia).matches();
-            case "n", "numerica" -> PATRON_NUMERICO.matcher(refLimpia).matches()
-                    || PATRON_REFERENCIA_LETRAS_SERVICIO.matcher(refLimpia).matches();
-            default -> PATRON_REFERENCIA_ALFANUM.matcher(refLimpia).matches()
-                    || PATRON_REFERENCIA_LETRAS_SERVICIO.matcher(refLimpia).matches();
+            case "n", "numerica" -> PATRON_NUMERICO.matcher(refLimpia).matches();
+            default -> PATRON_REFERENCIA_ALFANUM.matcher(refLimpia).matches();
         };
 
         if (!valida) {
