@@ -106,9 +106,12 @@ CREATE TABLE IF NOT EXISTS informacion_laboral (
 -- 7. Usuario
 CREATE TABLE IF NOT EXISTS usuario (
     id BIGSERIAL PRIMARY KEY,
-    cliente_id BIGINT NOT NULL UNIQUE,
+    cliente_id BIGINT UNIQUE,
     correo VARCHAR(100) NOT NULL UNIQUE,
-    password VARCHAR(255) NOT NULL,
+    password VARCHAR(255),
+    google_sub VARCHAR(100) UNIQUE,
+    foto_url VARCHAR(500),
+    proveedor VARCHAR(20) NOT NULL DEFAULT 'LOCAL',
     activo BOOLEAN NOT NULL DEFAULT TRUE,
     fecha_creacion TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     fecha_actualizacion TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -170,6 +173,8 @@ CREATE TABLE IF NOT EXISTS transacciones_financieras (
     codigo_respuesta_proveedor VARCHAR(20),
     mensaje_proveedor TEXT,
     folio_proveedor VARCHAR(100),
+    upc VARCHAR(10),
+    fecha_envio TIMESTAMP,
     fecha_creacion TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     fecha_actualizacion TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_transaccion_cuenta FOREIGN KEY (cuenta_id) REFERENCES cuenta_bancaria(id),
@@ -178,6 +183,51 @@ CREATE TABLE IF NOT EXISTS transacciones_financieras (
 );
 
 CREATE INDEX IF NOT EXISTS idx_transacciones_cuenta ON transacciones_financieras(cuenta_id);
+
+-- 11. Desafíos OTP
+CREATE TABLE IF NOT EXISTS desafios_otp (
+    id BIGSERIAL PRIMARY KEY,
+    desafio_id VARCHAR(36) NOT NULL UNIQUE,
+    usuario_id BIGINT NOT NULL,
+    codigo_hash VARCHAR(64) NOT NULL,
+    proposito VARCHAR(30) NOT NULL,
+    operacion_id VARCHAR(100),
+    monto DECIMAL(10, 2),
+    intentos_fallidos INTEGER NOT NULL DEFAULT 0,
+    max_intentos INTEGER NOT NULL DEFAULT 3,
+    estado VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE',
+    fecha_creacion TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    fecha_expiracion TIMESTAMP NOT NULL,
+    fecha_consumo TIMESTAMP,
+    CONSTRAINT fk_desafio_usuario FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE,
+    CONSTRAINT chk_estado_otp CHECK (estado IN ('PENDIENTE', 'CONSUMIDO', 'EXPIRADO', 'BLOQUEADO')),
+    CONSTRAINT chk_proposito_otp CHECK (proposito IN ('LOGIN', 'LOGIN_2FA', 'PAGO_SERVICIO', 'RETIRO', 'CAMBIO_SEGURIDAD'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_desafios_otp_id ON desafios_otp(desafio_id);
+CREATE INDEX IF NOT EXISTS idx_desafios_otp_usuario ON desafios_otp(usuario_id);
 CREATE INDEX IF NOT EXISTS idx_transacciones_estado ON transacciones_financieras(estado);
 CREATE INDEX IF NOT EXISTS idx_transacciones_fecha ON transacciones_financieras(fecha_creacion);
+
+-- 12. Sesiones Activas
+CREATE TABLE IF NOT EXISTS sesiones_activas (
+    id BIGSERIAL PRIMARY KEY,
+    session_id VARCHAR(36) NOT NULL UNIQUE,
+    session_token_hash VARCHAR(64) NOT NULL UNIQUE,
+    usuario_id BIGINT NOT NULL,
+    plataforma VARCHAR(30) NOT NULL,
+    device_info VARCHAR(255),
+    ip_origen VARCHAR(45),
+    estado VARCHAR(20) NOT NULL DEFAULT 'ACTIVA',
+    fecha_creacion TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    fecha_expiracion TIMESTAMP NOT NULL,
+    ultima_actividad TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    fecha_cierre TIMESTAMP,
+    CONSTRAINT fk_sesion_usuario FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE,
+    CONSTRAINT chk_estado_sesion CHECK (estado IN ('ACTIVA', 'CERRADA_MANUAL', 'CERRADA_REMOTA', 'EXPIRADA', 'INVALIDADA'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_sesiones_usuario ON sesiones_activas(usuario_id);
+CREATE INDEX IF NOT EXISTS idx_sesiones_token_hash ON sesiones_activas(session_token_hash);
+CREATE INDEX IF NOT EXISTS idx_sesiones_estado ON sesiones_activas(estado);
 

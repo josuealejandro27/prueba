@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.DependsOn;
+import org.springframework.context.annotation.Primary;
 import org.springframework.core.env.Environment;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.orm.jpa.JpaTransactionManager;
@@ -20,21 +21,25 @@ import javax.sql.DataSource;
 import java.util.HashMap;
 import java.util.Map;
 
-@Slf4j
 @Configuration
 @EnableTransactionManagement
+@Slf4j
 @EnableJpaRepositories(
         basePackages = {
                 "com.proyecto.servicios.repositorys.sf",
                 "com.proyecto.servicios.repositorys.gestopago",
                 "com.proyecto.servicios.repositorys.catalogos",
                 "com.proyecto.servicios.repositorys.clientes",
-                "com.proyecto.servicios.repositorys.transacciones"
+                "com.proyecto.servicios.repositorys.transacciones",
+                "com.proyecto.servicios.repositorys.seguridad"
         },
         transactionManagerRef = "sfTransactionManager",
         entityManagerFactoryRef = "sfEntityManagerFactory"
 )
 public class ConfigDB {
+
+    private static final String JDBC_POSTGRES_PREFIX = "jdbc:postgresql://";
+    private static final String DEFAULT_POSTGRES_DB = "postgres";
 
     private final Environment env;
 
@@ -46,41 +51,9 @@ public class ConfigDB {
     public DataSource sfDatasource() {
         HikariConfig config = new HikariConfig();
         try {
-            String rawJdbcUrl = env.getProperty("spring.datasource.url");
-            if (rawJdbcUrl == null || rawJdbcUrl.trim().isEmpty()) {
-                rawJdbcUrl = env.getProperty("SUPABASE_DB_URL");
-            }
-            if (rawJdbcUrl == null || rawJdbcUrl.trim().isEmpty()) {
-                rawJdbcUrl = env.getProperty("DB_URL");
-            }
-            if (rawJdbcUrl == null || rawJdbcUrl.trim().isEmpty()) {
-                String host = env.getProperty("SUPABASE_DB_HOST", "aws-0-us-east-1.pooler.supabase.com");
-                String port = env.getProperty("SUPABASE_DB_PORT", "5432");
-                String db = env.getProperty("SUPABASE_DB_NAME", "postgres");
-                rawJdbcUrl = "jdbc:postgresql://" + host + ":" + port + "/" + db + "?sslmode=require";
-            }
-
-            String username = env.getProperty("spring.datasource.username");
-            if (username == null || username.trim().isEmpty()) {
-                username = env.getProperty("SUPABASE_DB_USERNAME");
-            }
-            if (username == null || username.trim().isEmpty()) {
-                username = env.getProperty("DB_USERNAME");
-            }
-            if (username == null || username.trim().isEmpty()) {
-                username = "postgres.odwnbycqnyxaohqnyjbv";
-            }
-
-            String password = env.getProperty("spring.datasource.password");
-            if (password == null || password.trim().isEmpty()) {
-                password = env.getProperty("SUPABASE_DB_PASSWORD");
-            }
-            if (password == null || password.trim().isEmpty()) {
-                password = env.getProperty("DB_PASSWORD");
-            }
-            if (password == null) {
-                password = "";
-            }
+            String rawJdbcUrl = resolverRawJdbcUrl();
+            String username = resolverUsername();
+            String password = resolverPassword();
 
             String[] conexion = procesarCredencialesYUrl(rawJdbcUrl, username, password);
             String cleanJdbcUrl = conexion[0];
@@ -102,8 +75,6 @@ public class ConfigDB {
             config.setKeepaliveTime(longProp("spring.datasource.hikari.keepalive-time", 20000));
             config.setConnectionTestQuery("SELECT 1");
             config.setPoolName("sfDatasource");
-            // Supabase usa pgbouncer en modo transaction: los prepared statements
-            // servidor (S_1, S_2...) entran en conflicto entre clientes (SQL 42P05).
             config.addDataSourceProperty("prepareThreshold", "0");
             config.addDataSourceProperty("preparedStatementCacheQueries", "0");
 
@@ -114,48 +85,95 @@ public class ConfigDB {
         }
     }
 
+    private String resolverRawJdbcUrl() {
+        String rawJdbcUrl = env.getProperty("spring.datasource.url");
+        if (rawJdbcUrl == null || rawJdbcUrl.trim().isEmpty()) {
+            rawJdbcUrl = env.getProperty("SUPABASE_DB_URL");
+        }
+        if (rawJdbcUrl == null || rawJdbcUrl.trim().isEmpty()) {
+            rawJdbcUrl = env.getProperty("DB_URL");
+        }
+        if (rawJdbcUrl == null || rawJdbcUrl.trim().isEmpty()) {
+            String host = env.getProperty("SUPABASE_DB_HOST", "aws-0-us-east-1.pooler.supabase.com");
+            String port = env.getProperty("SUPABASE_DB_PORT", "5432");
+            String db = env.getProperty("SUPABASE_DB_NAME", DEFAULT_POSTGRES_DB);
+            rawJdbcUrl = JDBC_POSTGRES_PREFIX + host + ":" + port + "/" + db + "?sslmode=require";
+        }
+        return rawJdbcUrl;
+    }
+
+    private String resolverUsername() {
+        String username = env.getProperty("spring.datasource.username");
+        if (username == null || username.trim().isEmpty()) {
+            username = env.getProperty("SUPABASE_DB_USERNAME");
+        }
+        if (username == null || username.trim().isEmpty()) {
+            username = env.getProperty("DB_USERNAME");
+        }
+        if (username == null || username.trim().isEmpty()) {
+            username = "postgres.odwnbycqnyxaohqnyjbv";
+        }
+        return username;
+    }
+
+    private String resolverPassword() {
+        String password = env.getProperty("spring.datasource.password");
+        if (password == null || password.trim().isEmpty()) {
+            password = env.getProperty("SUPABASE_DB_PASSWORD");
+        }
+        if (password == null || password.trim().isEmpty()) {
+            password = env.getProperty("DB_PASSWORD");
+        }
+        return password != null ? password : "";
+    }
+
     private String normalizarJdbcUrl(String url) {
         if (url == null || url.isBlank()) {
-            return "jdbc:postgresql://aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require";
+            return JDBC_POSTGRES_PREFIX + "aws-0-us-east-1.pooler.supabase.com:5432/" + DEFAULT_POSTGRES_DB + "?sslmode=require";
         }
         String cleanUrl = url.trim();
         if (cleanUrl.startsWith("postgres://")) {
-            cleanUrl = "jdbc:postgresql://" + cleanUrl.substring("postgres://".length());
+            cleanUrl = JDBC_POSTGRES_PREFIX + cleanUrl.substring("postgres://".length());
         } else if (cleanUrl.startsWith("postgresql://")) {
-            cleanUrl = "jdbc:postgresql://" + cleanUrl.substring("postgresql://".length());
+            cleanUrl = JDBC_POSTGRES_PREFIX + cleanUrl.substring("postgresql://".length());
         }
         return cleanUrl;
     }
 
     private String[] procesarCredencialesYUrl(String rawUrl, String defaultUser, String defaultPass) {
         String url = normalizarJdbcUrl(rawUrl);
-        String finalUser = defaultUser;
-        String finalPass = defaultPass;
-
-        // Detectar si la URL contiene user:pass@host
         int atIndex = url.indexOf('@');
         int slashSlashIndex = url.indexOf("://");
         if (atIndex > -1 && slashSlashIndex > -1 && atIndex > slashSlashIndex + 3) {
-            String userInfo = url.substring(slashSlashIndex + 3, atIndex);
-            String restOfUrl = url.substring(atIndex + 1);
-            String protocolPrefix = url.substring(0, slashSlashIndex + 3);
-            url = protocolPrefix + restOfUrl;
-
-            int colonIndex = userInfo.indexOf(':');
-            if (colonIndex > -1) {
-                if (finalUser == null || finalUser.isBlank() || "postgres".equals(finalUser)) {
-                    finalUser = userInfo.substring(0, colonIndex);
-                }
-                if (finalPass == null || finalPass.isBlank()) {
-                    finalPass = userInfo.substring(colonIndex + 1);
-                }
-            } else {
-                if (finalUser == null || finalUser.isBlank() || "postgres".equals(finalUser)) {
-                    finalUser = userInfo;
-                }
-            }
+            return extraerCredencialesDeUrl(url, slashSlashIndex, atIndex, defaultUser, defaultPass);
         }
-        return new String[]{url, finalUser, finalPass};
+        return new String[]{url, defaultUser, defaultPass};
+    }
+
+    private String[] extraerCredencialesDeUrl(String url, int slashSlashIndex, int atIndex, String defaultUser, String defaultPass) {
+        String userInfo = url.substring(slashSlashIndex + 3, atIndex);
+        String restOfUrl = url.substring(atIndex + 1);
+        String protocolPrefix = url.substring(0, slashSlashIndex + 3);
+        String cleanedUrl = protocolPrefix + restOfUrl;
+
+        String finalUser = defaultUser;
+        String finalPass = defaultPass;
+        int colonIndex = userInfo.indexOf(':');
+        if (colonIndex > -1) {
+            if (esUsuarioPorDefecto(finalUser)) {
+                finalUser = userInfo.substring(0, colonIndex);
+            }
+            if (finalPass == null || finalPass.isBlank()) {
+                finalPass = userInfo.substring(colonIndex + 1);
+            }
+        } else if (esUsuarioPorDefecto(finalUser)) {
+            finalUser = userInfo;
+        }
+        return new String[]{cleanedUrl, finalUser, finalPass};
+    }
+
+    private boolean esUsuarioPorDefecto(String user) {
+        return user == null || user.isBlank() || DEFAULT_POSTGRES_DB.equals(user);
     }
 
     private String extraerHostYBaseDeDatos(String jdbcUrl) {
@@ -188,7 +206,8 @@ public class ConfigDB {
                     "com.proyecto.servicios.entity.gestopago",
                     "com.proyecto.servicios.entity.catalogos",
                     "com.proyecto.servicios.entity.clientes",
-                    "com.proyecto.servicios.entity.transacciones"
+                    "com.proyecto.servicios.entity.transacciones",
+                    "com.proyecto.servicios.entity.seguridad"
             );
             em.setPersistenceUnitName("sfDatasource");
             HibernateJpaVendorAdapter vendorAdapter = new HibernateJpaVendorAdapter();

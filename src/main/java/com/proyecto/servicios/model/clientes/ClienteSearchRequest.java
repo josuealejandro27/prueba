@@ -2,6 +2,7 @@ package com.proyecto.servicios.model.clientes;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.proyecto.servicios.model.pagination.PaginaRequest;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -34,21 +35,25 @@ public class ClienteSearchRequest extends PaginaRequest {
     private String correo;
 
     /** Coincidencia parcial de nombre (sin distinguir mayúsculas). Filtro combinable. */
-    @Size(max = 50, message = "El nombre no puede tener más de 50 caracteres")
+    @Pattern(regexp = "^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\\s]*$", message = "El nombre solo puede contener letras y espacios")
+    @Size(max = 52, message = "El nombre no puede tener más de 52 caracteres")
     @io.swagger.v3.oas.annotations.media.Schema(example = "Juan")
     private String nombre;
 
     /** Coincidencia parcial de apellido paterno (sin distinguir mayúsculas). Filtro combinable. */
-    @Size(max = 50, message = "El apellido paterno no puede tener más de 50 caracteres")
+    @Pattern(regexp = "^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\\s]*$", message = "El apellido paterno solo puede contener letras y espacios")
+    @Size(max = 52, message = "El apellido paterno no puede tener más de 52 caracteres")
     @io.swagger.v3.oas.annotations.media.Schema(example = "Pérez")
     private String apellidoPaterno;
 
     /** Coincidencia parcial de apellido materno (sin distinguir mayúsculas). Filtro combinable. */
-    @Size(max = 50, message = "El apellido materno no puede tener más de 50 caracteres")
+    @Pattern(regexp = "^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\\s]*$", message = "El apellido materno solo puede contener letras y espacios")
+    @Size(max = 52, message = "El apellido materno no puede tener más de 52 caracteres")
     @io.swagger.v3.oas.annotations.media.Schema(example = "López")
     private String apellidoMaterno;
 
-    /** Número de cuenta exacto. Filtro combinable. */
+    /** Número de cuenta exacto (solo dígitos numéricos). Filtro combinable. */
+    @Pattern(regexp = "^\\d*$", message = "El número de cuenta solo debe contener dígitos numéricos")
     @Size(max = 20, message = "El número de cuenta no puede tener más de 20 caracteres")
     @io.swagger.v3.oas.annotations.media.Schema(example = "012345678901234567")
     private String numeroCuenta;

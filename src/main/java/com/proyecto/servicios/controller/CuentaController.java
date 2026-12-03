@@ -86,4 +86,14 @@ public class CuentaController {
         CuentaResponse cuenta = cuentaService.actualizarCuenta(request.getNumeroCuenta(), request);
         return ResponseEntity.ok(ApiResponse.of(ApiResponseEnum.OK, cuenta));
     }
+
+    // Eliminar / cancelar cuenta bancaria
+    @Operation(summary = "Eliminar o cancelar cuenta bancaria")
+    @PostMapping(value = "/cuentas/eliminar", produces = MediaType.APPLICATION_JSON_VALUE,
+            consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ApiResponse<CuentaResponse>> eliminarCuenta(
+            @Valid @RequestBody CuentaNumeroRequest request) {
+        CuentaResponse cuenta = cuentaService.eliminarCuenta(request.getNumeroCuenta());
+        return ResponseEntity.ok(ApiResponse.of(ApiResponseEnum.OK, cuenta));
+    }
 }

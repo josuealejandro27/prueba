@@ -30,6 +30,9 @@ class AuthServiceTest {
     @Mock
     private PasswordEncoder passwordEncoder;
 
+    @Mock
+    private SesionService sesionService;
+
     private AuthServiceImpl authService;
 
     private LoginRequest request;
@@ -42,7 +45,8 @@ class AuthServiceTest {
                 usuarioRepository,
                 passwordEncoder,
                 "clave_jwt_de_prueba_con_al_menos_32_caracteres_2024",
-                86400000L
+                86400000L,
+                sesionService
         );
 
         request = new LoginRequest();
@@ -76,6 +80,7 @@ class AuthServiceTest {
         assertNotNull(response);
         assertNotNull(response.getToken());
         assertEquals("juan@email.com", response.getCorreo());
+        assertEquals(10L, response.getClienteId());
         assertEquals("Juan Pérez", response.getNombre());
     }
 

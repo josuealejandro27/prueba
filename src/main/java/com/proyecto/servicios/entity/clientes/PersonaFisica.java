@@ -18,6 +18,7 @@ import java.util.Date;
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
+@SuppressWarnings("java:S2143") // Contratos DTO y mapeo de base de datos de fecha de nacimiento basados en java.util.Date
 public class PersonaFisica {
 
     @Id
@@ -25,26 +26,26 @@ public class PersonaFisica {
     private Long id;
 
     @NotBlank(message = "El nombre es obligatorio")
-    @Pattern(regexp = "^[a-zA-ZáéíóúÁÉÍÓÚñÑ\\s]+$", message = "El nombre solo puede contener letras y espacios")
-    @Size(min = 2, max = 50, message = "El nombre no tiene que tener un valor menor a 2 y mayor a 50")
-    @Column(nullable = false, length = 50, name = "nombre", columnDefinition = "TEXT")
+    @Pattern(regexp = "^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\\s]{3,52}$", message = "El nombre solo puede contener letras y espacios (entre 3 y 52 caracteres)")
+    @Size(min = 3, max = 52, message = "El nombre debe tener entre 3 y 52 caracteres")
+    @Column(nullable = false, length = 52, name = "nombre", columnDefinition = "TEXT")
     private String nombre;
 
-    @Pattern(regexp = "^[a-zA-ZáéíóúÁÉÍÓÚñÑ\\s]*$", message = "El segundo nombre solo puede contener letras y espacios")
-    @Size(max = 50, message = "El segundo nombre no puede tener más de 50 caracteres")
-    @Column(nullable = true, length = 50, name = "segundo_nombre", columnDefinition = "TEXT")
+    @Pattern(regexp = "^([a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\\s]{3,52})?$", message = "El segundo nombre solo puede contener letras y espacios (entre 3 y 52 caracteres)")
+    @Size(max = 52, message = "El segundo nombre no puede tener más de 52 caracteres")
+    @Column(nullable = true, length = 52, name = "segundo_nombre", columnDefinition = "TEXT")
     private String segundoNombre;
 
     @NotBlank(message = "El apellido paterno es obligatorio")
-    @Pattern(regexp = "^[a-zA-ZáéíóúÁÉÍÓÚñÑ\\s]+$", message = "El apellido paterno solo puede contener letras y espacios")
-    @Size(min = 2, max = 50, message = "El apellido paterno no tiene que tener un valor menor a 2 y mayor a 50")
-    @Column(nullable = false, length = 50, name = "apellido_paterno", columnDefinition = "TEXT")
+    @Pattern(regexp = "^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\\s]{3,52}$", message = "El apellido paterno solo puede contener letras y espacios (entre 3 y 52 caracteres)")
+    @Size(min = 3, max = 52, message = "El apellido paterno debe tener entre 3 y 52 caracteres")
+    @Column(nullable = false, length = 52, name = "apellido_paterno", columnDefinition = "TEXT")
     private String apellidoPaterno;
 
     @NotBlank(message = "El apellido materno es obligatorio")
-    @Pattern(regexp = "^[a-zA-ZáéíóúÁÉÍÓÚñÑ\\s]+$", message = "El apellido materno solo puede contener letras y espacios")
-    @Size(min = 2, max = 50, message = "El apellido materno no tiene que tener un valor menor a 2 y mayor a 50")
-    @Column(nullable = false, length = 50, name = "apellido_materno", columnDefinition = "TEXT")
+    @Pattern(regexp = "^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\\s]{3,52}$", message = "El apellido materno solo puede contener letras y espacios (entre 3 y 52 caracteres)")
+    @Size(min = 3, max = 52, message = "El apellido materno debe tener entre 3 y 52 caracteres")
+    @Column(nullable = false, length = 52, name = "apellido_materno", columnDefinition = "TEXT")
     private String apellidoMaterno;
 
     @NotNull(message = "La fecha de nacimiento es obligatoria")
@@ -53,12 +54,12 @@ public class PersonaFisica {
     private Date fechaNacimiento;
 
     @NotBlank(message = "La CURP es obligatoria")
-    @Pattern(regexp = "^[A-Z]{4}[0-9]{6}[HM][A-Z]{5}[0-9]{2}$", message = "La CURP no tiene un formato válido")
+    @Pattern(regexp = "^[A-Z0-9]{18}$", message = "La CURP debe tener exactamente 18 caracteres en mayúsculas")
     @Column(nullable = false, length = 18, name = "curp", columnDefinition = "TEXT", unique = true)
     private String curp;
 
     @NotBlank(message = "El RFC es obligatorio")
-    @Pattern(regexp = "^[A-Z]{4}[0-9]{6}[A-Z0-9]{3}$", message = "El RFC no tiene un formato válido")
+    @Pattern(regexp = "^[A-Z0-9]{10}$|^[A-Z0-9]{13}$", message = "El RFC debe tener 10 o 13 caracteres en mayúsculas")
     @Column(nullable = false, length = 13, name = "rfc", columnDefinition = "TEXT", unique = true)
     private String rfc;
 
@@ -75,7 +76,7 @@ public class PersonaFisica {
     private CatalogoEstadoCivil estadoCivil;
 
     @NotBlank(message = "El correo electrónico es obligatorio")
-    @Email(message = "El correo electrónico no tiene un formato válido")
+    @Email(regexp = "^[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}$", message = "El correo electrónico no tiene un formato válido")
     @Size(max = 100, message = "El correo electrónico no puede tener más de 100 caracteres")
     @Column(nullable = false, name = "correo", length = 100, columnDefinition = "TEXT", unique = true)
     private String correo;

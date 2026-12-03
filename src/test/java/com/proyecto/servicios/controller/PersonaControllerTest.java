@@ -48,7 +48,7 @@ class PersonaControllerTest {
     private PersonaResponse personaResponse;
 
     @BeforeEach
-    void setUp() throws Exception {
+    void setUp() {
         ObjectMapper objectMapper = new ObjectMapper();
         objectMapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
         objectMapper.registerModule(new JavaTimeModule());

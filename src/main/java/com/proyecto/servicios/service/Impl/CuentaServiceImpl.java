@@ -12,7 +12,6 @@ import com.proyecto.servicios.repositorys.clientes.CuentaBancariaRepository;
 import com.proyecto.servicios.repositorys.clientes.PersonaFisicaRepository;
 import com.proyecto.servicios.service.CuentaService;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
@@ -20,6 +19,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -30,12 +31,18 @@ public class CuentaServiceImpl implements CuentaService {
     private static final String CODIGO_VALIDACION = "VALIDATION_ERROR";
     private static final String CODIGO_CUENTA = "CUENTA_ERROR";
     private static final String ESTATUS_ACTIVA = "ACTIVA";
+    private static final String CAMPO_ESTATUS = "estatus";
+    private static final BigDecimal SALDO_INICIAL_DEFECTO = new BigDecimal("500.00");
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
-    @Autowired
-    private CuentaBancariaRepository cuentaBancariaRepository;
+    private final CuentaBancariaRepository cuentaBancariaRepository;
+    private final PersonaFisicaRepository personaFisicaRepository;
 
-    @Autowired
-    private PersonaFisicaRepository personaFisicaRepository;
+    public CuentaServiceImpl(CuentaBancariaRepository cuentaBancariaRepository,
+                             PersonaFisicaRepository personaFisicaRepository) {
+        this.cuentaBancariaRepository = cuentaBancariaRepository;
+        this.personaFisicaRepository = personaFisicaRepository;
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -61,13 +68,13 @@ public class CuentaServiceImpl implements CuentaService {
         }
 
         if (filtros.getEstatus() != null && !filtros.getEstatus().isBlank()) {
-            spec = spec.and((root, query, cb) -> cb.equal(cb.upper(root.get("estatus")), filtros.getEstatus().toUpperCase()));
+            spec = spec.and((root, query, cb) -> cb.equal(cb.upper(root.get(CAMPO_ESTATUS)), filtros.getEstatus().toUpperCase()));
         }
 
         if (filtros.getActivas() != null) {
-            spec = spec.and((root, query, cb) -> filtros.getActivas()
-                    ? cb.equal(cb.upper(root.get("estatus")), ESTATUS_ACTIVA)
-                    : cb.notEqual(cb.upper(root.get("estatus")), ESTATUS_ACTIVA));
+            spec = spec.and((root, query, cb) -> Boolean.TRUE.equals(filtros.getActivas())
+                    ? cb.equal(cb.upper(root.get(CAMPO_ESTATUS)), ESTATUS_ACTIVA)
+                    : cb.notEqual(cb.upper(root.get(CAMPO_ESTATUS)), ESTATUS_ACTIVA));
         }
 
         return cuentaBancariaRepository.findAll(spec, filtros.aPageable()).map(this::mapToResponse);
@@ -93,6 +100,21 @@ public class CuentaServiceImpl implements CuentaService {
 
     @Override
     @Transactional
+    public CuentaResponse eliminarCuenta(String numeroCuenta) {
+        log.info("Eliminando o cancelando cuenta con número: {}", numeroCuenta);
+
+        CuentaBancaria cuenta = cuentaBancariaRepository.findByNumeroCuenta(numeroCuenta)
+                .orElseThrow(() -> new CuentaException(CODIGO_CUENTA, "Cuenta no encontrada con número: " + numeroCuenta, HttpStatus.NOT_FOUND));
+
+        cuenta.setEstatus("CANCELADA");
+        cuenta = cuentaBancariaRepository.save(cuenta);
+
+        log.info("Cuenta cancelada exitosamente con número: {}", numeroCuenta);
+        return mapToResponse(cuenta);
+    }
+
+    @Override
+    @Transactional
     public CuentaResponse crearCuenta(Long clienteId, String numeroCuenta) {
         log.info("Creando cuenta para cliente con ID: {}", clienteId);
 
@@ -110,8 +132,8 @@ public class CuentaServiceImpl implements CuentaService {
 
         CuentaBancaria cuenta = new CuentaBancaria();
         cuenta.setNumeroCuenta(numeroCuenta != null ? numeroCuenta : generarNumeroCuenta());
-        cuenta.setSaldo(BigDecimal.ZERO);
-        cuenta.setFechaApertura(LocalDateTime.now());
+        cuenta.setSaldo(SALDO_INICIAL_DEFECTO);
+        cuenta.setFechaApertura(LocalDateTime.now(Clock.systemDefaultZone()));
         cuenta.setPersonaFisica(persona);
         cuenta.setEstatus(ESTATUS_ACTIVA);
 
@@ -122,7 +144,12 @@ public class CuentaServiceImpl implements CuentaService {
     }
 
     private String generarNumeroCuenta() {
-        return UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase();
+        StringBuilder sb = new StringBuilder(16);
+        sb.append(SECURE_RANDOM.nextInt(9) + 1);
+        for (int i = 1; i < 16; i++) {
+            sb.append(SECURE_RANDOM.nextInt(10));
+        }
+        return sb.toString();
     }
 
     private CuentaResponse mapToResponse(CuentaBancaria cuenta) {

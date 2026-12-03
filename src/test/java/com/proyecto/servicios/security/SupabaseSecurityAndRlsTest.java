@@ -2,14 +2,10 @@ package com.proyecto.servicios.security;
 
 import com.proyecto.servicios.config.ConfigDB;
 import com.proyecto.servicios.config.ProductionEnvironmentValidator;
-import com.proyecto.servicios.entity.clientes.Usuario;
 import com.proyecto.servicios.model.clientes.UsuarioResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.core.env.StandardEnvironment;
 import org.springframework.mock.env.MockEnvironment;
-import org.springframework.stereotype.Controller;
-import org.springframework.web.bind.annotation.RestController;
 
 import java.io.File;
 import java.io.IOException;
@@ -78,9 +74,10 @@ class SupabaseSecurityAndRlsTest {
         assertThat(sqlWithoutComments).doesNotContain("flyway_schema_history enable row level security");
 
         // DEBE tener revocación total de privilegios a roles públicos
-        assertThat(rawSql).contains("REVOKE ALL PRIVILEGES ON TABLE flyway_schema_history FROM anon;");
-        assertThat(rawSql).contains("REVOKE ALL PRIVILEGES ON TABLE flyway_schema_history FROM authenticated;");
-        assertThat(rawSql).contains("REVOKE ALL PRIVILEGES ON TABLE flyway_schema_history FROM PUBLIC;");
+        assertThat(rawSql)
+                .contains("REVOKE ALL PRIVILEGES ON TABLE flyway_schema_history FROM anon;")
+                .contains("REVOKE ALL PRIVILEGES ON TABLE flyway_schema_history FROM authenticated;")
+                .contains("REVOKE ALL PRIVILEGES ON TABLE flyway_schema_history FROM PUBLIC;");
     }
 
     @Test
@@ -91,10 +88,11 @@ class SupabaseSecurityAndRlsTest {
         String sqlWithoutComments = rawSql.replaceAll("--.*", "");
 
         // Ninguna política debe tener USING (true) o WITH CHECK (true) abierto a anon o public
-        assertThat(sqlWithoutComments).doesNotContain("TO anon USING (true)");
-        assertThat(sqlWithoutComments).doesNotContain("TO anon, authenticated USING (true)");
-        assertThat(sqlWithoutComments).doesNotContain("TO public USING (true)");
-        assertThat(sqlWithoutComments).doesNotContain("WITH CHECK (true)");
+        assertThat(sqlWithoutComments)
+                .doesNotContain("TO anon USING (true)")
+                .doesNotContain("TO anon, authenticated USING (true)")
+                .doesNotContain("TO public USING (true)")
+                .doesNotContain("WITH CHECK (true)");
     }
 
     @Test
@@ -123,8 +121,9 @@ class SupabaseSecurityAndRlsTest {
         }
 
         // Revocación de privilegios predeterminados
-        assertThat(sql).contains("ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM PUBLIC;");
-        assertThat(sql).contains("ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM PUBLIC;");
+        assertThat(sql)
+                .contains("ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM PUBLIC;")
+                .contains("ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM PUBLIC;");
     }
 
     @Test
@@ -136,10 +135,12 @@ class SupabaseSecurityAndRlsTest {
                 .map(String::toLowerCase)
                 .collect(Collectors.toSet());
 
-        assertThat(nombresCampos).doesNotContain("password");
-        assertThat(nombresCampos).doesNotContain("contrasena");
-        assertThat(nombresCampos).doesNotContain("pwd");
-        assertThat(nombresCampos).doesNotContain("hash");
+        assertThat(nombresCampos)
+                .isNotEmpty()
+                .doesNotContain("password")
+                .doesNotContain("contrasena")
+                .doesNotContain("pwd")
+                .doesNotContain("hash");
     }
 
     @Test

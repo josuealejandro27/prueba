@@ -24,7 +24,7 @@ public class UsuarioCreateRequest {
     private Long clienteId;
 
     @NotBlank(message = "El correo electrónico es obligatorio")
-    @Email(message = "El correo electrónico no tiene un formato válido")
+    @Email(regexp = "^[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}$", message = "El correo electrónico no tiene un formato válido")
     @Size(max = 100, message = "El correo electrónico no puede tener más de 100 caracteres")
     private String correo;
 

@@ -273,9 +273,7 @@ class TransaccionConcurrenciaYCasosLimiteTest {
             try {
                 persistenceHelper.iniciarYReservarSaldo(crearRequest(cuenta.getNumeroCuenta(), new BigDecimal("50.00"), claveCompartida));
                 reservadas.incrementAndGet();
-            } catch (TransaccionIdempotenciaException e) {
-                bloqueadasPorIdempotencia.incrementAndGet();
-            } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            } catch (TransaccionIdempotenciaException | org.springframework.dao.DataIntegrityViolationException e) {
                 bloqueadasPorIdempotencia.incrementAndGet();
             } finally {
                 SecurityContextHolder.clearContext();
@@ -313,7 +311,8 @@ class TransaccionConcurrenciaYCasosLimiteTest {
         assertThat(trasPrimerRechazo.getSaldo()).isEqualByComparingTo("150.00");
 
         // Intentar liquidarRechazo una segunda vez debe ser bloqueado por la máquina de estados
-        assertThatThrownBy(() -> persistenceHelper.liquidarRechazo(tx.getId(), rechazo))
+        Long txId = tx.getId();
+        assertThatThrownBy(() -> persistenceHelper.liquidarRechazo(txId, rechazo))
                 .isInstanceOf(CuentaException.class)
                 .extracting(ex -> ((CuentaException) ex).getCode())
                 .isEqualTo("TRANSICION_ESTADO_INVALIDA");
@@ -333,7 +332,8 @@ class TransaccionConcurrenciaYCasosLimiteTest {
         persistenceHelper.liquidarRechazo(tx.getId(), rechazo);
 
         GestoPagoTxResponse exito = GestoPagoTxResponse.builder().codigo("01").mensaje("APROBADA").build();
-        assertThatThrownBy(() -> persistenceHelper.liquidarExito(tx.getId(), exito))
+        Long txIdExito = tx.getId();
+        assertThatThrownBy(() -> persistenceHelper.liquidarExito(txIdExito, exito))
                 .isInstanceOf(CuentaException.class)
                 .extracting(ex -> ((CuentaException) ex).getCode())
                 .isEqualTo("TRANSICION_ESTADO_INVALIDA");
@@ -474,8 +474,8 @@ class TransaccionConcurrenciaYCasosLimiteTest {
         cuenta.setSaldo(BigDecimal.ZERO);
         cuentaRepository.save(cuenta);
 
-        assertThatThrownBy(() -> persistenceHelper.iniciarYReservarSaldo(
-                crearRequest(cuenta.getNumeroCuenta(), new BigDecimal("1.00"), "idemp-cero-001")))
+        PagoRequest reqCero = crearRequest(cuenta.getNumeroCuenta(), new BigDecimal("1.00"), "idemp-cero-001");
+        assertThatThrownBy(() -> persistenceHelper.iniciarYReservarSaldo(reqCero))
                 .isInstanceOf(SaldoInsuficienteException.class);
 
         CuentaBancaria enBd = cuentaRepository.findByNumeroCuenta(cuenta.getNumeroCuenta()).orElseThrow();
@@ -488,8 +488,8 @@ class TransaccionConcurrenciaYCasosLimiteTest {
         cuenta.setEstatus("BLOQUEADA");
         cuentaRepository.save(cuenta);
 
-        assertThatThrownBy(() -> persistenceHelper.iniciarYReservarSaldo(
-                crearRequest(cuenta.getNumeroCuenta(), new BigDecimal("50.00"), "idemp-bloq-001")))
+        PagoRequest reqBloq = crearRequest(cuenta.getNumeroCuenta(), new BigDecimal("50.00"), "idemp-bloq-001");
+        assertThatThrownBy(() -> persistenceHelper.iniciarYReservarSaldo(reqBloq))
                 .isInstanceOf(CuentaInactivaException.class);
     }
 
@@ -499,8 +499,8 @@ class TransaccionConcurrenciaYCasosLimiteTest {
         persona.setCuentaBloqueada(true);
         personaRepository.save(persona);
 
-        assertThatThrownBy(() -> persistenceHelper.iniciarYReservarSaldo(
-                crearRequest(cuenta.getNumeroCuenta(), new BigDecimal("50.00"), "idemp-cli-bloq")))
+        PagoRequest reqCliBloq = crearRequest(cuenta.getNumeroCuenta(), new BigDecimal("50.00"), "idemp-cli-bloq");
+        assertThatThrownBy(() -> persistenceHelper.iniciarYReservarSaldo(reqCliBloq))
                 .isInstanceOf(CuentaException.class)
                 .extracting(ex -> ((CuentaException) ex).getCode())
                 .isEqualTo("CUENTA_BLOQUEADA");
@@ -535,7 +535,7 @@ class TransaccionConcurrenciaYCasosLimiteTest {
         TransaccionFinanciera rechazada = persistenceHelper.liquidarRechazo(tx.getId(), responseVacia);
 
         assertThat(rechazada.getEstado()).isEqualTo(EstadoTransaccion.RECHAZADA);
-        assertThat(rechazada.getCodigoRespuestaProveedor()).isEqualTo("RECHAZADO");
+        assertThat(rechazada.getCodigoRespuestaProveedor()).isEqualTo("-1");
 
         CuentaBancaria restaurada = cuentaRepository.findByNumeroCuenta(cuenta.getNumeroCuenta()).orElseThrow();
         assertThat(restaurada.getSaldo()).isEqualByComparingTo("150.00");

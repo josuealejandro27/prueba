@@ -26,6 +26,7 @@ public class InformacionLaboral {
     private PersonaFisica personaFisica;
 
     @NotBlank(message = "La ocupación es obligatoria")
+    @Pattern(regexp = "^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\\s.]+$", message = "La ocupación solo puede contener letras y espacios")
     @Size(max = 100, message = "La ocupación no puede tener más de 100 caracteres")
     @Column(nullable = false, name = "ocupacion", columnDefinition = "TEXT")
     private String ocupacion;

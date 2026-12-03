@@ -150,6 +150,7 @@ public class GestoPagoCryptoServiceImpl implements GestoPagoCryptoService {
         }
     }
 
+    @SuppressWarnings("java:S3329") // Sonar: El protocolo de GestoPago requiere un IV simétrico preacordado para validar la transacción
     private IvParameterSpec obtenerVectorInicializacion() {
         byte[] ivBytes = rawIv.getBytes(StandardCharsets.UTF_8);
         return new IvParameterSpec(ivBytes);

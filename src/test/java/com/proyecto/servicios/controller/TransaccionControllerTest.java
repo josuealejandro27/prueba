@@ -67,7 +67,7 @@ class TransaccionControllerTest {
                 .referencia("5512345678")
                 .bandera("T")
                 .pin("Password123!")
-                .upc("123456789012")
+                .upc("K7M2P9X4Q8")
                 .idempotencyKey("idemp-test-001")
                 .build();
     }

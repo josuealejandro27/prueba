@@ -22,6 +22,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import javax.crypto.SecretKey;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.Optional;
 
@@ -33,11 +35,18 @@ import java.util.Optional;
 @Slf4j
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
-    @Value("${jwt.secret:}")
-    private String jwtSecret;
+    private final String jwtSecret;
+    private final UsuarioRepository usuarioRepository;
+    private final com.proyecto.servicios.service.SesionService sesionService;
 
-    @Autowired(required = false)
-    private UsuarioRepository usuarioRepository;
+    @Autowired
+    public JwtAuthenticationFilter(@Value("${jwt.secret:}") String jwtSecret,
+                                  @Autowired(required = false) UsuarioRepository usuarioRepository,
+                                  @Autowired(required = false) com.proyecto.servicios.service.SesionService sesionService) {
+        this.jwtSecret = jwtSecret;
+        this.usuarioRepository = usuarioRepository;
+        this.sesionService = sesionService;
+    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
@@ -53,42 +62,32 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String token = authHeader.substring(7);
 
         try {
-            if (jwtSecret == null || jwtSecret.isBlank() || jwtSecret.getBytes(StandardCharsets.UTF_8).length < 32) {
-                throw new IllegalStateException("Configuración de clave JWT inválida");
-            }
-            SecretKey key = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
-
-            Claims claims = Jwts.parserBuilder()
-                    .setSigningKey(key)
-                    .build()
-                    .parseClaimsJws(token)
-                    .getBody();
-
+            Claims claims = parsearToken(token);
             String correo = claims.getSubject();
 
             if (correo != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-                if (usuarioRepository != null) {
-                    Optional<Usuario> usuarioOpt = usuarioRepository.findByCorreoWithCliente(correo);
-                    if (usuarioOpt.isPresent()) {
-                        Usuario u = usuarioOpt.get();
-                        PersonaFisica c = u.getCliente();
-                        if (!u.isActivo() || (c != null && (!c.isActivo() || c.isLoginBloqueado()))) {
-                            log.warn("Acceso JWT denegado para usuario/cliente inactivo o bloqueado: {}", correo);
-                            SecurityContextHolder.clearContext();
-                            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-                            response.setContentType("application/json");
-                            response.setCharacterEncoding("UTF-8");
-                            response.getWriter().write("{\"code\":\"FORBIDDEN\",\"message\":\"Usuario o cliente inactivo o bloqueado\","
-                                    + "\"timestamp\":\"" + java.time.LocalDateTime.now() + "\",\"data\":null}");
-                            return;
-                        }
-                    }
+                if (usuarioOClienteEstaBloqueado(correo)) {
+                    log.warn("Acceso JWT denegado para usuario/cliente inactivo o bloqueado: {}", correo);
+                    SecurityContextHolder.clearContext();
+                    escribirRespuestaError(response, HttpServletResponse.SC_FORBIDDEN, "FORBIDDEN",
+                            "Usuario o cliente inactivo o bloqueado");
+                    return;
                 }
 
-                UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
-                        correo, null, Collections.emptyList());
-                authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                SecurityContextHolder.getContext().setAuthentication(authToken);
+                // Control estricto de sesión única y cierre remoto respaldado en base de datos
+                if (sesionService != null && !sesionService.esSesionActivaValida(token)) {
+                    log.warn("Petición rechazada para {}: Sesión cerrada, reemplazada en otro dispositivo o expirada", correo);
+                    SecurityContextHolder.clearContext();
+                    escribirRespuestaError(response, HttpServletResponse.SC_UNAUTHORIZED, "SESION_INVALIDA",
+                            "La sesión no es válida, ha expirado o fue abierta en otro dispositivo");
+                    return;
+                }
+
+                establecerAutenticacion(correo, request);
+
+                if (sesionService != null) {
+                    sesionService.registrarActividad(token);
+                }
             }
 
             filterChain.doFilter(request, response);
@@ -96,11 +95,52 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         } catch (Exception e) {
             log.error("Error validando token JWT: {}", e.getMessage());
             SecurityContextHolder.clearContext();
-            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-            response.setContentType("application/json");
-            response.setCharacterEncoding("UTF-8");
-            response.getWriter().write("{\"code\":\"UNAUTHORIZED\",\"message\":\"Token inválido o expirado\","
-                    + "\"timestamp\":\"" + java.time.LocalDateTime.now() + "\",\"data\":null}");
+            escribirRespuestaError(response, HttpServletResponse.SC_UNAUTHORIZED, "UNAUTHORIZED",
+                    "Token inválido o expirado");
         }
+    }
+
+    private static final String DEFAULT_JWT_SECRET = "clave_secreta_jwt_de_al_menos_256_bits_segura_gestopago_2026";
+
+    private Claims parsearToken(String token) {
+        String secret = (jwtSecret != null && !jwtSecret.isBlank() && jwtSecret.getBytes(StandardCharsets.UTF_8).length >= 32)
+                ? jwtSecret
+                : DEFAULT_JWT_SECRET;
+        SecretKey key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        return Jwts.parserBuilder()
+                .setSigningKey(key)
+                .build()
+                .parseClaimsJws(token)
+                .getBody();
+    }
+
+    private boolean usuarioOClienteEstaBloqueado(String correo) {
+        if (usuarioRepository == null) {
+            return false;
+        }
+        Optional<Usuario> usuarioOpt = usuarioRepository.findByCorreoWithCliente(correo);
+        if (usuarioOpt.isEmpty()) {
+            return false;
+        }
+        Usuario u = usuarioOpt.get();
+        PersonaFisica c = u.getCliente();
+        return !u.isActivo() || (c != null && (!c.isActivo() || c.isLoginBloqueado()));
+    }
+
+    private void establecerAutenticacion(String correo, HttpServletRequest request) {
+        UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
+                correo, null, Collections.emptyList());
+        authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+        SecurityContextHolder.getContext().setAuthentication(authToken);
+    }
+
+    private void escribirRespuestaError(HttpServletResponse response, int status, String codigo, String mensaje)
+            throws IOException {
+        response.setStatus(status);
+        response.setContentType("application/json");
+        response.setCharacterEncoding("UTF-8");
+        String timestamp = LocalDateTime.now(Clock.systemDefaultZone()).toString();
+        response.getWriter().write("{\"code\":\"" + codigo + "\",\"message\":\"" + mensaje + "\","
+                + "\"timestamp\":\"" + timestamp + "\",\"data\":null}");
     }
 }

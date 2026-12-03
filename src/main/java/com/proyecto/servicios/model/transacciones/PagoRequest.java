@@ -5,6 +5,7 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
@@ -20,9 +21,10 @@ import java.math.BigDecimal;
 @AllArgsConstructor
 public class PagoRequest {
 
-    @Schema(description = "Número de cuenta bancaria de 16 dígitos", example = "1234567890123456")
+    @Schema(description = "Número de cuenta bancaria de 16 dígitos numéricos", example = "1234567890123456")
     @NotBlank(message = "El número de cuenta es obligatorio")
     @Size(min = 16, max = 16, message = "El número de cuenta debe tener exactamente 16 caracteres")
+    @Pattern(regexp = "^\\d{16}$", message = "El número de cuenta debe contener únicamente 16 dígitos numéricos")
     private String numeroCuenta;
 
     @Schema(description = "Identificador del servicio en Gestopago", example = "105")
@@ -60,13 +62,19 @@ public class PagoRequest {
     @Size(min = 4, max = 100, message = "El PIN debe tener entre 4 y 100 caracteres")
     private String pin;
 
-    @Schema(description = "Código UPC del producto (opcional)", example = "123456789012")
-    @Size(max = 50, message = "El UPC no puede superar 50 caracteres")
+    @Schema(description = "Código UPC alfanumérico de exactamente 10 caracteres (opcional; si se omite se genera una cadena aleatoria)", example = "K7M2P9X4Q8")
+    @Pattern(regexp = "^((?=.*[A-Za-z])[A-Za-z0-9]{10})?$", message = "El UPC debe ser una cadena alfanumérica de exactamente 10 caracteres (no solo números)")
+    @Size(max = 10, message = "El UPC debe tener exactamente 10 caracteres alfanuméricos")
     private String upc;
 
     @Schema(description = "Clave única de idempotencia generada por el cliente", example = "tx-cli-20261028-001")
     @NotBlank(message = "La clave de idempotencia es obligatoria para garantizar la integridad de la operación")
     @Size(max = 100, message = "La clave de idempotencia no puede superar 100 caracteres")
     private String idempotencyKey;
-}
 
+    @Schema(description = "Token de autorización OTP de un solo uso generado al validar el código", example = "eyJhbGciOi...")
+    private String otpAuthToken;
+
+    @Schema(description = "Identificador del desafío OTP que autoriza la transacción", example = "a1b2c3d4-e5f6-7890-abcd-ef1234567890")
+    private String otpDesafioId;
+}

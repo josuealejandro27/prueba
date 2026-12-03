@@ -28,14 +28,17 @@ public class UsuarioServiceImpl implements UsuarioService {
 
     private static final String CODIGO_USUARIO = "USUARIO_ERROR";
 
-    @Autowired
-    private UsuarioRepository usuarioRepository;
+    private final UsuarioRepository usuarioRepository;
+    private final PersonaFisicaRepository personaFisicaRepository;
+    private final PasswordEncoder passwordEncoder;
 
-    @Autowired
-    private PersonaFisicaRepository personaFisicaRepository;
-
-    @Autowired
-    private PasswordEncoder passwordEncoder;
+    public UsuarioServiceImpl(UsuarioRepository usuarioRepository,
+                              PersonaFisicaRepository personaFisicaRepository,
+                              PasswordEncoder passwordEncoder) {
+        this.usuarioRepository = usuarioRepository;
+        this.personaFisicaRepository = personaFisicaRepository;
+        this.passwordEncoder = passwordEncoder;
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -186,9 +189,12 @@ public class UsuarioServiceImpl implements UsuarioService {
     private UsuarioResponse mapToResponse(Usuario usuario) {
         UsuarioResponse response = new UsuarioResponse();
         response.setId(usuario.getId());
-        response.setClienteId(usuario.getCliente().getId());
+        response.setClienteId(usuario.getCliente() != null ? usuario.getCliente().getId() : null);
         response.setCorreo(usuario.getCorreo());
         response.setActivo(usuario.isActivo());
+        response.setGoogleSub(usuario.getGoogleSub());
+        response.setFotoUrl(usuario.getFotoUrl());
+        response.setProveedor(usuario.getProveedor());
         response.setFechaCreacion(usuario.getFechaCreacion());
         response.setFechaActualizacion(usuario.getFechaActualizacion());
         return response;

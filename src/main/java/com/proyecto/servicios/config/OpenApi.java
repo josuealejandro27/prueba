@@ -20,6 +20,7 @@ import java.util.List;
 public class OpenApi {
 
     private static final String RENDER_URL_DEFAULT = "https://prueba-gestopago.onrender.com";
+    private static final String BEARER_AUTH = "BearerAuth";
 
     /**
      * URL pública del despliegue. En Render se resuelve sola desde
@@ -36,21 +37,21 @@ public class OpenApi {
     public OpenAPI customOpenAPI() {
         OpenAPI openAPI = new OpenAPI()
                 .info(new Info()
-                        .title("Sistema Bancario Core - API REST")
-                        .version("2.1.0")
-                        .description("API REST para la administración integral del Sistema Bancario: Gestión de Clientes, Domicilios, Cuentas Bancarias, Usuarios de Acceso, Autenticación JWT, Catálogos y Procesamiento Seguro de Transacciones Financieras y Pagos de Servicios con Gestopago (sendTx.do).")
+                        .title("Plataforma de Comercio Digital y Sistema Bancario Core - API REST")
+                        .version("3.0.0")
+                        .description("API REST empresarial para Comercio Digital con Spring Security y JWT (identificador central clienteId), Doble Autenticación (2FA) mediante Google Authenticator (TOTP) y Correo Exclusivo Brevo, Sesiones Únicas Centralizadas para Web y Flutter, Catálogo en Caché MongoDB (catalogo_productos_cache), Historial de Compras y Rechazos con Anti-IDOR y Procesamiento de Pagos con Gesto Pago.")
                         .contact(new Contact()
-                                .name("Equipo de Ingeniería Bancaria")
+                                .name("Equipo de Arquitectura e Ingeniería de Software")
                                 .email("soporte@banco.com"))
                         .license(new License().name("Apache 2.0").url("https://springdoc.org")))
                 .components(new Components()
-                        .addSecuritySchemes("BearerAuth", new SecurityScheme()
-                                .name("BearerAuth")
+                        .addSecuritySchemes(BEARER_AUTH, new SecurityScheme()
+                                .name(BEARER_AUTH)
                                 .type(SecurityScheme.Type.HTTP)
                                 .scheme("bearer")
                                 .bearerFormat("JWT")
-                                .description("Ingrese su token JWT obtenido en el endpoint /auth/login")))
-                .addSecurityItem(new SecurityRequirement().addList("BearerAuth"));
+                                .description("Ingrese su token JWT obtenido mediante Spring Security en POST /auth/login")))
+                .addSecurityItem(new SecurityRequirement().addList(BEARER_AUTH));
 
         boolean deployed = deployedUrl != null && !deployedUrl.isBlank();
         String publicUrl = deployed ? deployedUrl : RENDER_URL_DEFAULT;

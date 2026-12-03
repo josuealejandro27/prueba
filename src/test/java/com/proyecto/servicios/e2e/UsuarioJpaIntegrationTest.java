@@ -187,7 +187,8 @@ class UsuarioJpaIntegrationTest {
 
         usuarioService.crearUsuario(requestAlta(clienteA.getId(), correo, "Password123!"));
 
-        assertThatThrownBy(() -> usuarioService.crearUsuario(requestAlta(clienteB.getId(), correo, "Password123!")))
+        UsuarioCreateRequest requestDup = requestAlta(clienteB.getId(), correo, "Password123!");
+        assertThatThrownBy(() -> usuarioService.crearUsuario(requestDup))
                 .isInstanceOf(UsuarioException.class)
                 .satisfies(ex -> assertThat(((UsuarioException) ex).getHttpStatus()).isEqualTo(HttpStatus.CONFLICT));
     }
@@ -199,7 +200,8 @@ class UsuarioJpaIntegrationTest {
 
         usuarioService.crearUsuario(requestAlta(cliente.getId(), "uno@example.com", "Password123!"));
 
-        assertThatThrownBy(() -> usuarioService.crearUsuario(requestAlta(cliente.getId(), "dos@example.com", "Password123!")))
+        UsuarioCreateRequest requestSegundo = requestAlta(cliente.getId(), "dos@example.com", "Password123!");
+        assertThatThrownBy(() -> usuarioService.crearUsuario(requestSegundo))
                 .isInstanceOf(UsuarioException.class)
                 .satisfies(ex -> assertThat(((UsuarioException) ex).getHttpStatus()).isEqualTo(HttpStatus.CONFLICT));
     }

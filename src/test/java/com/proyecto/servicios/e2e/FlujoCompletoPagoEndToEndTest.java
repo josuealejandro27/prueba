@@ -53,6 +53,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -75,6 +77,7 @@ class FlujoCompletoPagoEndToEndTest {
     private static final AtomicReference<String> ULTIMO_BODY = new AtomicReference<>();
 
     @BeforeAll
+    @SuppressWarnings("java:S2925") // Simulación de latencia en mock de servidor externo para prueba de timeout
     static void iniciarServidorMock() throws IOException {
         mockServer = HttpServer.create(new InetSocketAddress(0), 0);
         mockServer.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
@@ -93,9 +96,7 @@ class FlujoCompletoPagoEndToEndTest {
             } else if (modo == 2) {
                 responder(exchange, 500, "{\"message\":\"Error interno temporal en plataforma Gestopago\"}");
             } else if (modo == 3) {
-                try {
-                    Thread.sleep(2500);
-                } catch (InterruptedException ignored) {}
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(2500));
                 responder(exchange, 200, "{\"codigo\":\"00\",\"mensaje\":\"TARDE\",\"folio\":\"GP-TIMEOUT\"}");
             } else if (modo == 4) {
                 responder(exchange, 200, "{\"codigo\": corrupt_json_sin_comillas");
@@ -217,7 +218,7 @@ class FlujoCompletoPagoEndToEndTest {
     private String jwtToken;
     private String numeroCuentaValida;
     private PersonaFisica personaTitular;
-    private final String PIN_CORRECTO = "PinPrueba123!";
+    private static final String PIN_CORRECTO = "PinPrueba123!";
 
     @BeforeEach
     void setUp() throws Exception {
@@ -302,13 +303,13 @@ class FlujoCompletoPagoEndToEndTest {
 
     private void sembrarCatalogoEnCache() {
         List<ProductoDTO> productos = List.of(
-                ProductoDTO.builder().idServicio(105L).idProducto(201L).producto("Paquete 150").precio(new BigDecimal("150.00")).tipoReferencia("t").upc("750100201").activo(true).build(),
-                ProductoDTO.builder().idServicio(105L).idProducto(202L).producto("Paquete 100").precio(new BigDecimal("100.00")).tipoReferencia("t").upc("750100202").activo(true).build(),
-                ProductoDTO.builder().idServicio(105L).idProducto(203L).producto("Paquete 120").precio(new BigDecimal("120.00")).tipoReferencia("t").upc("750100203").activo(true).build(),
-                ProductoDTO.builder().idServicio(105L).idProducto(204L).producto("Paquete 80").precio(new BigDecimal("80.00")).tipoReferencia("t").upc("750100204").activo(true).build(),
-                ProductoDTO.builder().idServicio(105L).idProducto(205L).producto("Paquete 70").precio(new BigDecimal("70.00")).tipoReferencia("t").upc("750100205").activo(true).build(),
-                ProductoDTO.builder().idServicio(105L).idProducto(206L).producto("Paquete 90").precio(new BigDecimal("90.00")).tipoReferencia("t").upc("750100206").activo(true).build(),
-                ProductoDTO.builder().idServicio(105L).idProducto(207L).producto("Producto Deshabilitado").precio(new BigDecimal("50.00")).tipoReferencia("t").upc("750100207").activo(false).build()
+                ProductoDTO.builder().idServicio(105L).idProducto(201L).producto("Paquete 150").precio(new BigDecimal("150.00")).tipoReferencia("t").upc("7501002010").activo(true).build(),
+                ProductoDTO.builder().idServicio(105L).idProducto(202L).producto("Paquete 100").precio(new BigDecimal("100.00")).tipoReferencia("t").upc("7501002020").activo(true).build(),
+                ProductoDTO.builder().idServicio(105L).idProducto(203L).producto("Paquete 120").precio(new BigDecimal("120.00")).tipoReferencia("t").upc("7501002030").activo(true).build(),
+                ProductoDTO.builder().idServicio(105L).idProducto(204L).producto("Paquete 80").precio(new BigDecimal("80.00")).tipoReferencia("t").upc("7501002040").activo(true).build(),
+                ProductoDTO.builder().idServicio(105L).idProducto(205L).producto("Paquete 70").precio(new BigDecimal("70.00")).tipoReferencia("t").upc("7501002050").activo(true).build(),
+                ProductoDTO.builder().idServicio(105L).idProducto(206L).producto("Paquete 90").precio(new BigDecimal("90.00")).tipoReferencia("t").upc("7501002060").activo(true).build(),
+                ProductoDTO.builder().idServicio(105L).idProducto(207L).producto("Producto Deshabilitado").precio(new BigDecimal("50.00")).tipoReferencia("t").upc("7501002070").activo(false).build()
         );
         cacheRepository.save(CatalogoProductosCache.builder()
                 .id(CatalogoProductosCache.LLAVE_UNICA)
@@ -394,7 +395,7 @@ class FlujoCompletoPagoEndToEndTest {
 
     @Test
     @DisplayName("Escenario 2: Idempotencia EXITOSA End-to-End (Reintento con misma clave devuelve estado previo sin duplicar cobro)")
-    void idempotenciaEndToEndNoDuplicaCobro() throws Exception {
+    void idempotenciaEndToEndNoDuplicaCobro() {
         MODO_MOCK.set(0);
         String idempKey = "e2e-idemp-" + UUID.randomUUID();
         PagoRequest pagoReq = crearPagoValido(new BigDecimal("100.00"), idempKey);
@@ -446,7 +447,7 @@ class FlujoCompletoPagoEndToEndTest {
     }
 
     @Test
-    @DisplayName("Escenario 4: Error HTTP 500 del proveedor revierte automáticamente el saldo")
+    @DisplayName("Escenario 4: Error HTTP 500 del proveedor devuelve código -1, guarda historial RECHAZADA y revierte saldo")
     void error500ProveedorRevierteSaldo() throws Exception {
         MODO_MOCK.set(2);
         String idempKey = "e2e-err500-" + UUID.randomUUID();
@@ -455,9 +456,41 @@ class FlujoCompletoPagoEndToEndTest {
         HttpEntity<PagoRequest> entity = new HttpEntity<>(pagoReq, headersAutenticados());
         ResponseEntity<String> respuesta = restTemplate.postForEntity("/transacciones/pagar", entity, String.class);
 
-        assertThat(respuesta.getStatusCode()).isIn(HttpStatus.UNPROCESSABLE_ENTITY, HttpStatus.GATEWAY_TIMEOUT, HttpStatus.BAD_GATEWAY);
+        assertThat(respuesta.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
         JsonNode json = objectMapper.readTree(respuesta.getBody());
-        assertThat(json.path("data").path("estado").asText()).isIn("RECHAZADA", "REVERTIDA", "TIMEOUT");
+        assertThat(json.path("data").path("tituloRecibo").asText()).isEqualTo("PAGO RECHAZADO");
+        assertThat(json.path("data").path("estado").asText()).isEqualTo("RECHAZADA");
+        assertThat(json.path("data").path("moneda").asText()).isEqualTo("MXN");
+        assertThat(json.path("data").path("autorizacion").asText()).isEqualTo("-1");
+        assertThat(json.path("data").path("codigoRespuestaProveedor").asText()).isEqualTo("-1");
+        assertThat(json.path("data").path("upc").asText()).matches("^(?=.*[A-Za-z])[A-Za-z0-9]{10}$");
+        assertThat(json.path("data").path("cuentaCargoEnmascarada").asText())
+                .startsWith("************")
+                .endsWith(numeroCuentaValida.substring(12));
+        assertThat(json.path("data").path("fechaEnvio").asText()).isNotBlank();
+        assertThat(json.path("data").path("fecha").asText()).isNotBlank();
+        assertThat(json.path("data").path("mensajeProveedor").asText()).contains("No se pudo completar el pago");
+
+        TransaccionFinanciera txGuardada = transaccionRepository.findByIdempotencyKey(idempKey).orElseThrow();
+        assertThat(txGuardada.getEstado()).isEqualTo(EstadoTransaccion.RECHAZADA);
+        assertThat(txGuardada.getCodigoRespuestaProveedor()).isEqualTo("-1");
+        assertThat(txGuardada.getUpc()).matches("^(?=.*[A-Za-z])[A-Za-z0-9]{10}$");
+        assertThat(txGuardada.getFechaEnvio()).isNotNull();
+
+        com.proyecto.servicios.model.historial.DetalleHistorialRequest detalleReq =
+                com.proyecto.servicios.model.historial.DetalleHistorialRequest.builder()
+                        .folio(txGuardada.getFolio())
+                        .build();
+        ResponseEntity<String> respHistorial = restTemplate.postForEntity(
+                "/historial/detalle", new HttpEntity<>(detalleReq, headersAutenticados()), String.class);
+        assertThat(respHistorial.getStatusCode()).isEqualTo(HttpStatus.OK);
+        JsonNode jsonHist = objectMapper.readTree(respHistorial.getBody()).path("data");
+        assertThat(jsonHist.path("tituloRecibo").asText()).isEqualTo("PAGO RECHAZADO");
+        assertThat(jsonHist.path("autorizacion").asText()).isEqualTo("-1");
+        assertThat(jsonHist.path("upc").asText()).matches("^(?=.*[A-Za-z])[A-Za-z0-9]{10}$");
+        assertThat(jsonHist.path("cuentaCargoEnmascarada").asText()).startsWith("************");
+        assertThat(jsonHist.path("fechaEnvio").asText()).isNotBlank();
+        assertThat(jsonHist.path("fecha").asText()).isNotBlank();
 
         CuentaBancaria cuenta = cuentaRepository.findByNumeroCuenta(numeroCuentaValida).orElseThrow();
         assertThat(cuenta.getSaldo()).isEqualByComparingTo("500.00");
@@ -494,7 +527,7 @@ class FlujoCompletoPagoEndToEndTest {
 
     @Test
     @DisplayName("Escenario 6: Respuesta malformada del proveedor revierte saldo sin lanzar 500 no controlado")
-    void respuestaMalformadaRevierteSaldo() throws Exception {
+    void respuestaMalformadaRevierteSaldo() {
         MODO_MOCK.set(4);
         String idempKey = "e2e-malform-" + UUID.randomUUID();
         PagoRequest pagoReq = crearPagoValido(new BigDecimal("90.00"), idempKey);
@@ -517,7 +550,7 @@ class FlujoCompletoPagoEndToEndTest {
         ResponseEntity<String> respuesta = restTemplate.postForEntity("/transacciones/pagar", entity, String.class);
 
         assertThat(respuesta.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(LLAMADAS_TX.get()).isEqualTo(0);
+        assertThat(LLAMADAS_TX.get()).isZero();
 
         CuentaBancaria cuenta = cuentaRepository.findByNumeroCuenta(numeroCuentaValida).orElseThrow();
         assertThat(cuenta.getSaldo()).isEqualByComparingTo("500.00");
@@ -533,7 +566,7 @@ class FlujoCompletoPagoEndToEndTest {
         ResponseEntity<String> respuesta = restTemplate.postForEntity("/transacciones/pagar", entity, String.class);
 
         assertThat(respuesta.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-        assertThat(LLAMADAS_TX.get()).isEqualTo(0);
+        assertThat(LLAMADAS_TX.get()).isZero();
 
         CuentaBancaria cuenta = cuentaRepository.findByNumeroCuenta(numeroCuentaValida).orElseThrow();
         assertThat(cuenta.getSaldo()).isEqualByComparingTo("500.00");
@@ -610,7 +643,7 @@ class FlujoCompletoPagoEndToEndTest {
                 .isEqualTo("PRODUCTO_INACTIVO");
 
         // Ninguno debió invocar a Gestopago ni descontar saldo
-        assertThat(LLAMADAS_TX.get()).isEqualTo(0);
+        assertThat(LLAMADAS_TX.get()).isZero();
         assertThat(cuentaRepository.findByNumeroCuenta(numeroCuentaValida).orElseThrow().getSaldo())
                 .isEqualByComparingTo("500.00");
     }
@@ -626,13 +659,42 @@ class FlujoCompletoPagoEndToEndTest {
         assertThat(respTitular.getStatusCode()).isEqualTo(HttpStatus.OK);
         String folioPrivado = objectMapper.readTree(respTitular.getBody()).path("data").path("folio").asText();
 
-        // Emitir un JWT para un segundo usuario distinto (atacante)
-        String tokenOtroUsuario = Jwts.builder()
-                .setSubject("otro.cliente@example.com")
-                .setIssuedAt(new Date())
-                .setExpiration(new Date(System.currentTimeMillis() + 60000))
-                .signWith(Keys.hmacShaKeyFor(JWT_SECRET_E2E.getBytes(StandardCharsets.UTF_8)), SignatureAlgorithm.HS256)
-                .compact();
+        // Registrar e iniciar sesión para un segundo usuario distinto legítimo (atacante que intenta usar cuenta ajena)
+        PersonaFisica personaAtacante = new PersonaFisica();
+        personaAtacante.setNombre("Atacante");
+        personaAtacante.setApellidoPaterno("Malicioso");
+        personaAtacante.setApellidoMaterno("Perez");
+        personaAtacante.setCorreo("otro.cliente@example.com");
+        personaAtacante.setFechaNacimiento(java.sql.Date.valueOf("1995-05-20"));
+        personaAtacante.setCurp("ATAC950520HDFRRB99");
+        personaAtacante.setRfc("ATAC950520B99");
+        personaAtacante.setLada((short) 55);
+        personaAtacante.setNumeroTelefono(5500000099L);
+        personaAtacante.setGenero(generosRepository.findAll().get(0));
+        personaAtacante.setNacionalidad(paisRepository.findAll().get(0));
+        personaAtacante.setEstadoCivil(estadoCivilRepository.findAll().get(0));
+        personaAtacante.setCuentaBloqueada(false);
+        personaAtacante.setLoginBloqueado(false);
+        personaAtacante.setActivo(true);
+        personaAtacante = personaRepository.save(personaAtacante);
+
+        Usuario usuarioAtacante = new Usuario();
+        usuarioAtacante.setCliente(personaAtacante);
+        usuarioAtacante.setCorreo(personaAtacante.getCorreo());
+        usuarioAtacante.setPassword(passwordEncoder.encode(PIN_CORRECTO));
+        usuarioAtacante.setActivo(true);
+        usuarioRepository.save(usuarioAtacante);
+
+        LoginRequest loginAtacante = new LoginRequest();
+        loginAtacante.setCorreo(personaAtacante.getCorreo());
+        loginAtacante.setPassword(PIN_CORRECTO);
+
+        HttpHeaders headersLogin = new HttpHeaders();
+        headersLogin.setContentType(MediaType.APPLICATION_JSON);
+        ResponseEntity<String> loginRespAtacante = restTemplate.postForEntity("/auth/login",
+                new HttpEntity<>(loginAtacante, headersLogin), String.class);
+        String tokenOtroUsuario = objectMapper.readTree(loginRespAtacante.getBody()).path("data").path("token").asText();
+
         HttpHeaders headersOtro = new HttpHeaders();
         headersOtro.setContentType(MediaType.APPLICATION_JSON);
         headersOtro.set("Authorization", "Bearer " + tokenOtroUsuario);
@@ -661,6 +723,6 @@ class FlujoCompletoPagoEndToEndTest {
         ResponseEntity<String> resp = restTemplate.postForEntity("/transacciones/pagar",
                 new HttpEntity<>(pagoReq, headersAutenticados()), String.class);
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-        assertThat(LLAMADAS_TX.get()).isEqualTo(0);
+        assertThat(LLAMADAS_TX.get()).isZero();
     }
 }

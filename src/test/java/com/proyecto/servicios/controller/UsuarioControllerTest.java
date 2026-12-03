@@ -50,7 +50,7 @@ class UsuarioControllerTest {
     private UsuarioResponse usuarioResponse;
 
     @BeforeEach
-    void setUp() throws Exception {
+    void setUp() {
         // Misma tolerancia a propiedades desconocidas y mismo módulo de fechas que la aplicación real.
         ObjectMapper objectMapper = new ObjectMapper();
         objectMapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);

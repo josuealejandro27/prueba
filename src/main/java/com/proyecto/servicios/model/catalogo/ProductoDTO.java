@@ -90,4 +90,13 @@ public class ProductoDTO {
     @JacksonXmlProperty(isAttribute = true, localName = "activo")
     @io.swagger.v3.oas.annotations.media.Schema(example = "true")
     private Boolean activo;
+
+    @JsonProperty("logourl")
+    @JacksonXmlProperty(isAttribute = true, localName = "logoUrl")
+    @io.swagger.v3.oas.annotations.media.Schema(description = "URL del logotipo del producto para interfaces Web y Flutter", example = "https://gestopago.portalventas.net/sistema/images/gestopago/servicios/79.png")
+    private String logoUrl;
+
+    @JsonProperty("referenceImageUrl")
+    @io.swagger.v3.oas.annotations.media.Schema(description = "URL de la imagen de ayuda de referencia del servicio", example = "https://gestopago.portalventas.net/sistema/images/gestopago/referencias/79.jpg")
+    private String referenceImageUrl;
 }

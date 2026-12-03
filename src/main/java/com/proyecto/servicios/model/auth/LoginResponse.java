@@ -11,6 +11,7 @@ public class LoginResponse {
 
     private String token;
     private String tipo = "Bearer";
+    private Long clienteId;
     private Long usuarioId;
     private String correo;
     private String nombre;

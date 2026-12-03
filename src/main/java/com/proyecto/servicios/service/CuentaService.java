@@ -19,8 +19,10 @@ public interface CuentaService {
      */
     Page<CuentaResponse> buscarCuentas(CuentaSearchRequest filtros);
 
-    // Actualización
+    // Actualización y Eliminación
     CuentaResponse actualizarCuenta(String numeroCuenta, CuentaUpdateRequest request);
+
+    CuentaResponse eliminarCuenta(String numeroCuenta);
 
     // Creación
     CuentaResponse crearCuenta(Long clienteId, String numeroCuenta);

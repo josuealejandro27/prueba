@@ -31,6 +31,15 @@ public interface PagoFinancieroService {
     PagoResponse consultarTransaccion(ConsultaTransaccionRequest request);
 
     /**
+     * Reenvía el comprobante digital de una transacción al correo del cliente
+     * o a un correo alternativo solicitado a través de Brevo.
+     *
+     * @param request solicitud con folio y correo opcional
+     * @return respuesta consolidada indicando si el correo fue enviado
+     */
+    PagoResponse reenviarComprobantePorCorreo(com.proyecto.servicios.model.transacciones.EnviarReciboCorreoRequest request);
+
+    /**
      * Ejecuta la recuperación controlada de transacciones pendientes que quedaron
      * en estado {@code EN_PROCESO} antes del umbral especificado.
      *

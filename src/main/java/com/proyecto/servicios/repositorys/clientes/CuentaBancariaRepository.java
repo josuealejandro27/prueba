@@ -17,6 +17,9 @@ public interface CuentaBancariaRepository extends JpaRepository<CuentaBancaria, 
 
     Optional<CuentaBancaria> findByNumeroCuenta(String numeroCuenta);
 
+    @Query("SELECT c FROM CuentaBancaria c LEFT JOIN FETCH c.personaFisica WHERE c.numeroCuenta = :numeroCuenta")
+    Optional<CuentaBancaria> findByNumeroCuentaWithPersonaFisica(@Param("numeroCuenta") String numeroCuenta);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT c FROM CuentaBancaria c WHERE c.numeroCuenta = :numeroCuenta")
     Optional<CuentaBancaria> findByNumeroCuentaForUpdate(@Param("numeroCuenta") String numeroCuenta);

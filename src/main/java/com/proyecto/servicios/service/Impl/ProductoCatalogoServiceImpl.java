@@ -24,7 +24,9 @@ import org.springframework.retry.support.RetryTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -35,7 +37,7 @@ import java.util.Optional;
  *   <li>Tarea programada diaria 06:00 AM (cron configurable).</li>
  *   <li>Consumo del servicio externo vía OpenFeign con Bearer Token.</li>
  *   <li>Política de reintentos y alerta crítica si todos fallan.</li>
- *   <li>Caché exclusiva del snapshot en MongoDB.</li>
+ *   <li>Caché del catálogo en MongoDB (soporta snapshot único y documentos individuales pre-cargados).</li>
  * </ul>
  */
 @Service
@@ -58,11 +60,6 @@ public class ProductoCatalogoServiceImpl implements ProductoCatalogoService {
         this.retryTemplate = construirRetryTemplate(maxIntentos, esperaMs);
     }
 
-    /**
-     * Construye la política de reintentos: reintenta ante cualquier error
-     * de comunicación (timeout, 4xx/5xx, error de decodificación) con una
-     * espera fija entre intentos.
-     */
     private RetryTemplate construirRetryTemplate(int maxIntentos, long esperaMs) {
         SimpleRetryPolicy politica = new SimpleRetryPolicy(maxIntentos);
 
@@ -76,9 +73,6 @@ public class ProductoCatalogoServiceImpl implements ProductoCatalogoService {
         return template;
     }
 
-    /**
-     * Deja traza de cada reintento para diagnóstico operativo.
-     */
     private RetryListener intentoLogger() {
         return new RetryListener() {
             @Override
@@ -113,13 +107,17 @@ public class ProductoCatalogoServiceImpl implements ProductoCatalogoService {
                     (RetryCallback<CatalogoProductosResponse, Exception>) context ->
                             invocarServicioExterno());
 
-            // Solo se llega aquí si el servicio externo respondió 200
-            reemplazarEnCache(respuesta);
-            log.info("Catálogo de productos sincronizado correctamente en MongoDB ({} productos)",
-                    respuesta.getProductos().size());
+            boolean actualizado = reemplazarEnCache(respuesta);
+            if (actualizado) {
+                log.info("Catálogo de productos sincronizado correctamente en MongoDB ({} productos)",
+                        respuesta.getProductos().size());
+            } else {
+                long registrosExistentes = cacheRepository.count();
+                log.info("Sincronización externa sin cambios; se mantienen {} documento(s) existentes en MongoDB",
+                        registrosExistentes);
+            }
 
         } catch (Exception e) {
-            // Alerta: tras agotar los reintentos el servicio sigue fallando
             if (esFalloDeAutenticacion(e)) {
                 log.error("CRITICAL - ALERTA CATÁLOGO PRODUCTOS: la autenticación fue rechazada (HTTP 401/403) "
                         + "tras agotar los reintentos. Revisar el Bearer Token configurado. Causa: {}",
@@ -131,10 +129,6 @@ public class ProductoCatalogoServiceImpl implements ProductoCatalogoService {
         }
     }
 
-    /**
-     * Determina si la causa raíz del fallo fue un rechazo de autenticación,
-     * para clasificar la alerta crítica.
-     */
     private boolean esFalloDeAutenticacion(Throwable e) {
         Throwable actual = e;
         while (actual != null) {
@@ -146,11 +140,6 @@ public class ProductoCatalogoServiceImpl implements ProductoCatalogoService {
         return false;
     }
 
-    /**
-     * Invoca el servicio externo y valida que la respuesta sea considerada
-     * exitosa. Cualquier fallo (timeout, 4xx/5xx, respuesta vacía) se propaga
-     * para que {@link RetryTemplate} ejecute el reintento automático.
-     */
     private CatalogoProductosResponse invocarServicioExterno() {
         CatalogoProductosResponse respuesta = gestoPagoCatProduct.obtenerListaProductos();
 
@@ -168,19 +157,16 @@ public class ProductoCatalogoServiceImpl implements ProductoCatalogoService {
         sincronizarCatalogo();
     }
 
-    /**
-     * Reemplaza por completo el catálogo cacheado en MongoDB: elimina el
-     * snapshot anterior y registra el nuevo.
-     * <p>
-     * Solo se invoca cuando el servicio externo respondió HTTP 200; si la
-     * petición falla, este método no se ejecuta y el catálogo anterior se
-     * conserva intacto.
-     *
-     * @param respuesta respuesta exitosa (200) del servicio externo.
-     */
-    private void reemplazarEnCache(CatalogoProductosResponse respuesta) {
+    private boolean reemplazarEnCache(CatalogoProductosResponse respuesta) {
         List<ProductoDTO> productos = respuesta.getProductos();
         MensajeDTO mensaje = respuesta.getMensaje();
+
+        if (productos == null || productos.isEmpty()) {
+            log.warn("El servicio externo devolvió una lista de productos vacía (código='{}'); "
+                    + "se conserva intacto el catálogo existente en MongoDB",
+                    mensaje != null ? mensaje.getCodigo() : "null");
+            return false;
+        }
 
         if (mensaje != null && !CODIGO_EXITO.equals(mensaje.getCodigo())) {
             log.warn("El servicio externo respondió HTTP 200 pero con código de negocio '{}' ({}); "
@@ -191,33 +177,90 @@ public class ProductoCatalogoServiceImpl implements ProductoCatalogoService {
         log.info("Reemplazando catálogo en caché: eliminando el anterior y registrando {} productos",
                 productos.size());
 
+        for (ProductoDTO p : productos) {
+            p.setLogoUrl(CatalogoProductosCache.resolverUrlLogoOficial(p.getIdServicio(), p.getLogoUrl()));
+            if (p.getReferenceImageUrl() == null || p.getReferenceImageUrl().isBlank()) {
+                p.setReferenceImageUrl(CatalogoProductosCache.resolverUrlReferenciaOficial(p.getIdServicio()));
+            }
+        }
+
         cacheRepository.deleteAll();
 
         CatalogoProductosCache cache = CatalogoProductosCache.builder()
                 .id(CatalogoProductosCache.LLAVE_UNICA)
-                .fechaActualizacion(LocalDateTime.now())
+                .fechaActualizacion(LocalDateTime.now(Clock.systemDefaultZone()))
                 .estatusOrigen(mensaje == null ? null : mensaje.getCodigo())
                 .mensajeOrigen(mensaje == null ? null : mensaje.getTexto())
                 .productos(productos)
                 .build();
 
         cacheRepository.save(cache);
+        return true;
     }
 
     @Override
     public CatalogoCacheResponseDTO obtenerCatalogoCacheado() {
-        Optional<CatalogoProductosCache> cache =
+        Optional<CatalogoProductosCache> cacheOpt =
                 cacheRepository.findById(CatalogoProductosCache.LLAVE_UNICA);
 
-        if (cache.isEmpty() || cache.get().getProductos() == null) {
-            throw new CatalogoException(ApiResponseEnum.CATALOGO_NO_DISPONIBLE);
+        if (cacheOpt.isPresent()) {
+            CatalogoProductosCache catalogo = cacheOpt.get();
+            List<ProductoDTO> productosSnapshot = catalogo.getProductos();
+            if (productosSnapshot != null && !productosSnapshot.isEmpty()) {
+                return CatalogoCacheResponseDTO.builder()
+                        .total(productosSnapshot.size())
+                        .fechaActualizacion(catalogo.getFechaActualizacion())
+                        .productos(productosSnapshot)
+                        .build();
+            }
         }
 
-        CatalogoProductosCache catalogo = cache.get();
-        return CatalogoCacheResponseDTO.builder()
-                .total(catalogo.getProductos().size())
-                .fechaActualizacion(catalogo.getFechaActualizacion())
-                .productos(catalogo.getProductos())
-                .build();
+        List<CatalogoProductosCache> documentos = cacheRepository.findAll();
+        List<ProductoDTO> productosDocumentos = extraerProductosDeDocumentos(documentos);
+        if (!productosDocumentos.isEmpty()) {
+            return CatalogoCacheResponseDTO.builder()
+                    .total(productosDocumentos.size())
+                    .fechaActualizacion(resolverFechaReferencia(documentos))
+                    .productos(productosDocumentos)
+                    .build();
+        }
+
+        throw new CatalogoException(ApiResponseEnum.CATALOGO_NO_DISPONIBLE);
+    }
+
+    private List<ProductoDTO> extraerProductosDeDocumentos(List<CatalogoProductosCache> documentos) {
+        if (documentos == null || documentos.isEmpty()) {
+            return List.of();
+        }
+        List<ProductoDTO> productos = new ArrayList<>();
+        for (CatalogoProductosCache doc : documentos) {
+            agregarProductosDeDocumento(doc, productos);
+        }
+        return productos;
+    }
+
+    private void agregarProductosDeDocumento(CatalogoProductosCache doc, List<ProductoDTO> destino) {
+        if (doc == null) {
+            return;
+        }
+        List<ProductoDTO> anidados = doc.getProductos();
+        if (anidados != null && !anidados.isEmpty()) {
+            destino.addAll(anidados);
+        } else if (doc.getIdProducto() != null) {
+            destino.add(doc.toProductoDTO());
+        }
+    }
+
+    private LocalDateTime resolverFechaReferencia(List<CatalogoProductosCache> documentos) {
+        LocalDateTime fechaRef = LocalDateTime.now(Clock.systemDefaultZone());
+        if (documentos == null) {
+            return fechaRef;
+        }
+        for (CatalogoProductosCache doc : documentos) {
+            if (doc != null && doc.getFechaActualizacion() != null) {
+                fechaRef = doc.getFechaActualizacion();
+            }
+        }
+        return fechaRef;
     }
 }

@@ -26,10 +26,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.Period;
 import java.time.ZoneId;
-import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -41,31 +43,37 @@ public class ClienteServiceImpl implements ClienteService {
 
     private static final String CODIGO_VALIDACION = "VALIDATION_ERROR";
     private static final String CODIGO_CLIENTE = "CLIENTE_ERROR";
+    private static final String CLIENTE_NO_ENCONTRADO_MSG = "Cliente no encontrado con ID: ";
 
     private static final String ESTATUS_ACTIVA = "ACTIVA";
     private static final String ESTATUS_BLOQUEADA = "BLOQUEADA";
     private static final String ESTATUS_CANCELADA = "CANCELADA";
+    private static final BigDecimal SALDO_INICIAL_DEFECTO = new BigDecimal("500.00");
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
-    @Autowired
-    private PersonaFisicaRepository personaFisicaRepository;
+    private final PersonaFisicaRepository personaFisicaRepository;
+    private final CuentaBancariaRepository cuentaBancariaRepository;
+    private final CatalogoGenerosRepository catalogoGenerosRepository;
+    private final CatalogoPaisRepository catalogoPaisRepository;
+    private final CatalogoEstadoCivilRepository catalogoEstadoCivilRepository;
+    private final UsuarioRepository usuarioRepository;
+    private final org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
 
-    @Autowired
-    private CuentaBancariaRepository cuentaBancariaRepository;
-
-    @Autowired
-    private CatalogoGenerosRepository catalogoGenerosRepository;
-
-    @Autowired
-    private CatalogoPaisRepository catalogoPaisRepository;
-
-    @Autowired
-    private CatalogoEstadoCivilRepository catalogoEstadoCivilRepository;
-
-    @Autowired
-    private UsuarioRepository usuarioRepository;
-
-    @Autowired
-    private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
+    public ClienteServiceImpl(PersonaFisicaRepository personaFisicaRepository,
+                              CuentaBancariaRepository cuentaBancariaRepository,
+                              CatalogoGenerosRepository catalogoGenerosRepository,
+                              CatalogoPaisRepository catalogoPaisRepository,
+                              CatalogoEstadoCivilRepository catalogoEstadoCivilRepository,
+                              UsuarioRepository usuarioRepository,
+                              org.springframework.security.crypto.password.PasswordEncoder passwordEncoder) {
+        this.personaFisicaRepository = personaFisicaRepository;
+        this.cuentaBancariaRepository = cuentaBancariaRepository;
+        this.catalogoGenerosRepository = catalogoGenerosRepository;
+        this.catalogoPaisRepository = catalogoPaisRepository;
+        this.catalogoEstadoCivilRepository = catalogoEstadoCivilRepository;
+        this.usuarioRepository = usuarioRepository;
+        this.passwordEncoder = passwordEncoder;
+    }
 
     @Override
     @Transactional
@@ -158,8 +166,8 @@ public class ClienteServiceImpl implements ClienteService {
         // Crear cuenta bancaria automáticamente
         CuentaBancaria cuentaBancaria = new CuentaBancaria();
         cuentaBancaria.setNumeroCuenta(generarNumeroCuenta());
-        cuentaBancaria.setSaldo(request.getSaldoInicial() != null ? request.getSaldoInicial() : BigDecimal.ZERO);
-        cuentaBancaria.setFechaApertura(LocalDateTime.now());
+        cuentaBancaria.setSaldo(request.getSaldoInicial() != null ? request.getSaldoInicial() : SALDO_INICIAL_DEFECTO);
+        cuentaBancaria.setFechaApertura(LocalDateTime.now(Clock.systemDefaultZone()));
         cuentaBancaria.setPersonaFisica(personaFisica);
         cuentaBancaria.setEstatus(ESTATUS_ACTIVA);
         cuentaBancariaRepository.save(cuentaBancaria);
@@ -183,9 +191,21 @@ public class ClienteServiceImpl implements ClienteService {
         log.info("Actualizando cliente con ID: {}", id);
 
         PersonaFisica personaFisica = personaFisicaRepository.findById(id)
-                .orElseThrow(() -> new ClienteException(CODIGO_CLIENTE, "Cliente no encontrado con ID: " + id, HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new ClienteException(CODIGO_CLIENTE, CLIENTE_NO_ENCONTRADO_MSG + id, HttpStatus.NOT_FOUND));
 
-        // Actualizar datos personales (no CURP ni RFC)
+        aplicarDatosPersonales(personaFisica, request);
+        aplicarCatalogos(personaFisica, request);
+        aplicarDatosContacto(personaFisica, request, id);
+        aplicarDomicilio(personaFisica, request);
+        aplicarInformacionLaboral(personaFisica, request);
+
+        personaFisica = personaFisicaRepository.save(personaFisica);
+
+        log.info("Cliente actualizado exitosamente");
+        return mapToResponse(personaFisica, obtenerCuentaPrincipal(id));
+    }
+
+    private void aplicarDatosPersonales(PersonaFisica personaFisica, ClienteActualizaRequest request) {
         if (request.getNombre() != null) {
             personaFisica.setNombre(request.getNombre());
         }
@@ -202,6 +222,9 @@ public class ClienteServiceImpl implements ClienteService {
             validarMayorEdad(request.getFechaNacimiento());
             personaFisica.setFechaNacimiento(request.getFechaNacimiento());
         }
+    }
+
+    private void aplicarCatalogos(PersonaFisica personaFisica, ClienteActualizaRequest request) {
         if (request.getGeneroId() != null) {
             CatalogoGeneros genero = catalogoGenerosRepository.findById(request.getGeneroId())
                     .orElseThrow(() -> new ValidationException(CODIGO_VALIDACION, "Género no encontrado"));
@@ -217,14 +240,14 @@ public class ClienteServiceImpl implements ClienteService {
                     .orElseThrow(() -> new ValidationException(CODIGO_VALIDACION, "Estado civil no encontrado"));
             personaFisica.setEstadoCivil(estadoCivil);
         }
+    }
 
-        // Actualizar datos de contacto
+    private void aplicarDatosContacto(PersonaFisica personaFisica, ClienteActualizaRequest request, Long id) {
         if (request.getCorreo() != null && !request.getCorreo().equals(personaFisica.getCorreo())) {
             if (personaFisicaRepository.existsByCorreo(request.getCorreo())) {
                 throw new ClienteException(CODIGO_CLIENTE, "Ya existe un cliente con el correo: " + request.getCorreo(), HttpStatus.CONFLICT);
             }
             personaFisica.setCorreo(request.getCorreo());
-            // El correo del cliente es el nombre de usuario: se mantienen sincronizados
             usuarioRepository.findByClienteId(id).ifPresent(usuario -> {
                 usuario.setCorreo(request.getCorreo());
                 usuarioRepository.save(usuario);
@@ -239,8 +262,9 @@ public class ClienteServiceImpl implements ClienteService {
         if (request.getNumeroTelefono2() != null) {
             personaFisica.setNumeroTelefono2(request.getNumeroTelefono2());
         }
+    }
 
-        // Actualizar domicilio
+    private void aplicarDomicilio(PersonaFisica personaFisica, ClienteActualizaRequest request) {
         Domicilio domicilio = personaFisica.getDomicilio();
         if (domicilio == null) {
             domicilio = new Domicilio();
@@ -270,8 +294,9 @@ public class ClienteServiceImpl implements ClienteService {
             domicilio.setPais(request.getPais());
         }
         personaFisica.setDomicilio(domicilio);
+    }
 
-        // Actualizar información laboral
+    private void aplicarInformacionLaboral(PersonaFisica personaFisica, ClienteActualizaRequest request) {
         InformacionLaboral infoLaboral = personaFisica.getInformacionLaboral();
         if (infoLaboral == null) {
             infoLaboral = new InformacionLaboral();
@@ -287,11 +312,6 @@ public class ClienteServiceImpl implements ClienteService {
         }
         infoLaboral.setNumeroTelefono(personaFisica.getNumeroTelefono());
         personaFisica.setInformacionLaboral(infoLaboral);
-
-        personaFisica = personaFisicaRepository.save(personaFisica);
-
-        log.info("Cliente actualizado exitosamente");
-        return mapToResponse(personaFisica, obtenerCuentaPrincipal(id));
     }
 
     @Override
@@ -300,7 +320,7 @@ public class ClienteServiceImpl implements ClienteService {
         log.info("Consultando cliente con ID: {}", id);
 
         PersonaFisica personaFisica = personaFisicaRepository.findById(id)
-                .orElseThrow(() -> new ClienteException(CODIGO_CLIENTE, "Cliente no encontrado con ID: " + id, HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new ClienteException(CODIGO_CLIENTE, CLIENTE_NO_ENCONTRADO_MSG + id, HttpStatus.NOT_FOUND));
 
         return mapToResponse(personaFisica, obtenerCuentaPrincipal(id));
     }
@@ -352,12 +372,12 @@ public class ClienteServiceImpl implements ClienteService {
             spec = spec.and((root, query, cb) -> cb.isFalse(root.get("loginBloqueado")));
         }
         if (filtros.getFechaInicio() != null) {
-            Date fechaInicio = filtros.getFechaInicio();
+            java.util.Date fechaInicio = filtros.getFechaInicio();
             spec = spec.and((root, query, cb) ->
                     cb.greaterThanOrEqualTo(root.get("fechaCreacion"), fechaInicio));
         }
         if (filtros.getFechaFin() != null) {
-            Date fechaFin = filtros.getFechaFin();
+            java.util.Date fechaFin = filtros.getFechaFin();
             spec = spec.and((root, query, cb) ->
                     cb.lessThanOrEqualTo(root.get("fechaCreacion"), fechaFin));
         }
@@ -385,7 +405,7 @@ public class ClienteServiceImpl implements ClienteService {
         log.info("{} cuenta del cliente con ID: {}", bloqueado ? "Bloqueando" : "Desbloqueando", id);
 
         PersonaFisica personaFisica = personaFisicaRepository.findById(id)
-                .orElseThrow(() -> new ClienteException(CODIGO_CLIENTE, "Cliente no encontrado con ID: " + id, HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new ClienteException(CODIGO_CLIENTE, CLIENTE_NO_ENCONTRADO_MSG + id, HttpStatus.NOT_FOUND));
 
         personaFisica.setCuentaBloqueada(bloqueado);
         personaFisica = personaFisicaRepository.save(personaFisica);
@@ -404,7 +424,7 @@ public class ClienteServiceImpl implements ClienteService {
         log.info("{} login del cliente con ID: {}", bloqueado ? "Bloqueando" : "Desbloqueando", id);
 
         PersonaFisica personaFisica = personaFisicaRepository.findById(id)
-                .orElseThrow(() -> new ClienteException(CODIGO_CLIENTE, "Cliente no encontrado con ID: " + id, HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new ClienteException(CODIGO_CLIENTE, CLIENTE_NO_ENCONTRADO_MSG + id, HttpStatus.NOT_FOUND));
 
         personaFisica.setLoginBloqueado(bloqueado);
         personaFisica = personaFisicaRepository.save(personaFisica);
@@ -418,7 +438,7 @@ public class ClienteServiceImpl implements ClienteService {
         log.info("Desactivando cliente con ID: {}", id);
 
         PersonaFisica personaFisica = personaFisicaRepository.findById(id)
-                .orElseThrow(() -> new ClienteException(CODIGO_CLIENTE, "Cliente no encontrado con ID: " + id, HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new ClienteException(CODIGO_CLIENTE, CLIENTE_NO_ENCONTRADO_MSG + id, HttpStatus.NOT_FOUND));
 
         personaFisica.setActivo(false);
         personaFisica = personaFisicaRepository.save(personaFisica);
@@ -446,7 +466,7 @@ public class ClienteServiceImpl implements ClienteService {
         log.info("Activando cliente con ID: {}", id);
 
         PersonaFisica personaFisica = personaFisicaRepository.findById(id)
-                .orElseThrow(() -> new ClienteException(CODIGO_CLIENTE, "Cliente no encontrado con ID: " + id, HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new ClienteException(CODIGO_CLIENTE, CLIENTE_NO_ENCONTRADO_MSG + id, HttpStatus.NOT_FOUND));
 
         personaFisica.setActivo(true);
         personaFisica = personaFisicaRepository.save(personaFisica);
@@ -466,28 +486,33 @@ public class ClienteServiceImpl implements ClienteService {
         return mapToResponse(personaFisica, cuentaBancaria);
     }
 
-    private void validarMayorEdad(Date fechaNacimiento) {
+    private void validarMayorEdad(java.util.Date fechaNacimiento) {
         if (fechaNacimiento == null) {
             throw new ValidationException(CODIGO_VALIDACION, "La fecha de nacimiento es obligatoria");
         }
 
-        Date hoy = new Date();
-        if (fechaNacimiento.after(hoy)) {
+        LocalDate fechaNac = (fechaNacimiento instanceof java.sql.Date sqlDate)
+                ? sqlDate.toLocalDate()
+                : fechaNacimiento.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+        LocalDate hoy = LocalDate.now(ZoneId.systemDefault());
+
+        if (fechaNac.isAfter(hoy)) {
             throw new ValidationException(CODIGO_VALIDACION, "La fecha de nacimiento no puede ser una fecha futura");
         }
 
-        int edad = Period.between(
-                new Date(fechaNacimiento.getTime()).toInstant().atZone(ZoneId.systemDefault()).toLocalDate(),
-                hoy.toInstant().atZone(ZoneId.systemDefault()).toLocalDate()
-        ).getYears();
-
+        int edad = Period.between(fechaNac, hoy).getYears();
         if (edad < 18) {
             throw new ValidationException(CODIGO_VALIDACION, "El cliente debe ser mayor de edad (18 años o más)");
         }
     }
 
     private String generarNumeroCuenta() {
-        return UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase();
+        StringBuilder sb = new StringBuilder(16);
+        sb.append(SECURE_RANDOM.nextInt(9) + 1);
+        for (int i = 1; i < 16; i++) {
+            sb.append(SECURE_RANDOM.nextInt(10));
+        }
+        return sb.toString();
     }
 
     /**
@@ -515,7 +540,7 @@ public class ClienteServiceImpl implements ClienteService {
         if (personas.isEmpty()) {
             return List.of();
         }
-        List<Long> ids = personas.stream().map(PersonaFisica::getId).collect(Collectors.toList());
+        List<Long> ids = personas.stream().map(PersonaFisica::getId).toList();
         Map<Long, CuentaBancaria> cuentasPorCliente = cuentaBancariaRepository.findByPersonaFisicaIdIn(ids).stream()
                 .collect(Collectors.groupingBy(
                         c -> c.getPersonaFisica().getId(),
@@ -523,7 +548,7 @@ public class ClienteServiceImpl implements ClienteService {
 
         return personas.stream()
                 .map(persona -> mapToResponse(persona, cuentasPorCliente.get(persona.getId())))
-                .collect(Collectors.toList());
+                .toList();
     }
 
     private ClienteResponse mapToResponse(PersonaFisica persona, CuentaBancaria cuenta) {

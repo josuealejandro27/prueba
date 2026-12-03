@@ -13,7 +13,9 @@ import java.util.List;
 /**
  * Validador de arranque para el perfil de producción ({@code prod}).
  * Garantiza que la aplicación falle de forma clara y segura (fail-fast) si faltan
- * variables de entorno críticas de base de datos, seguridad JWT o integración Gestopago.
+ * variables de entorno críticas de base de datos (Supabase y MongoDB) o seguridad JWT.
+ * Si las credenciales de Gestopago no están presentes, emite una advertencia operativa
+ * permitiendo que las transacciones registren el rechazo (-1) en el historial.
  */
 @Slf4j
 @Component
@@ -38,27 +40,15 @@ public class ProductionEnvironmentValidator {
         verificarPropiedad(env, "spring.datasource.username", "SUPABASE_DB_USERNAME / DB_USERNAME / SPRING_DATASOURCE_USERNAME", faltantesOInvalidas);
         verificarPropiedad(env, "spring.datasource.password", "SUPABASE_DB_PASSWORD / DB_PASSWORD / SPRING_DATASOURCE_PASSWORD", faltantesOInvalidas);
         verificarPropiedad(env, "spring.data.mongodb.uri", "MONGODB_URI", faltantesOInvalidas);
-        verificarPropiedad(env, "gestopago.auth.codigo-dispositivo", "GESTOPAGO_DISPOSITIVO_CODIGO", faltantesOInvalidas);
-        verificarPropiedad(env, "gestopago.auth.password", "GESTOPAGO_DISPOSITIVO_PASSWORD", faltantesOInvalidas);
-
-        String idDist = env.getProperty("gestopago.auth.id-distribuidor");
-        if (idDist == null || idDist.isBlank() || "0".equals(idDist.trim())) {
-            faltantesOInvalidas.add("GESTOPAGO_DISTRIBUIDOR_ID (debe ser un entero positivo)");
-        }
 
         String jwtSecret = env.getProperty("jwt.secret");
         if (jwtSecret == null || jwtSecret.isBlank() || jwtSecret.getBytes(StandardCharsets.UTF_8).length < 32) {
             faltantesOInvalidas.add("JWT_SECRET (mínimo 32 bytes / 256 bits)");
         }
 
-        String aesKey = env.getProperty("gestopago.tx.aes.key");
-        if (aesKey == null || aesKey.isBlank() || aesKey.trim().length() < 16) {
-            faltantesOInvalidas.add("GESTOPAGO_AES_KEY (mínimo 16 caracteres)");
-        }
-
-        String aesIv = env.getProperty("gestopago.tx.aes.iv");
-        if (aesIv == null || aesIv.getBytes(StandardCharsets.UTF_8).length != 16) {
-            faltantesOInvalidas.add("GESTOPAGO_AES_IV (exactamente 16 bytes)");
+        String codigoDispositivo = env.getProperty("gestopago.auth.codigo-dispositivo");
+        if (codigoDispositivo == null || codigoDispositivo.isBlank()) {
+            log.warn("GESTOPAGO_DISPOSITIVO_CODIGO no configurado: las consultas a Gestopago registrarán código -1 en el historial de rechazos.");
         }
 
         if (!faltantesOInvalidas.isEmpty()) {
@@ -78,4 +68,3 @@ public class ProductionEnvironmentValidator {
         }
     }
 }
-

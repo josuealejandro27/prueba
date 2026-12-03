@@ -52,10 +52,7 @@ class UsuarioServiceTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        usuarioService = new UsuarioServiceImpl();
-        injectField("usuarioRepository", usuarioRepository);
-        injectField("personaFisicaRepository", personaFisicaRepository);
-        injectField("passwordEncoder", passwordEncoder);
+        usuarioService = new UsuarioServiceImpl(usuarioRepository, personaFisicaRepository, passwordEncoder);
 
         persona = new PersonaFisica();
         persona.setId(1L);
@@ -103,8 +100,8 @@ class UsuarioServiceTest {
         when(personaFisicaRepository.findById(1L)).thenReturn(Optional.of(persona));
         when(usuarioRepository.existsByCorreo("juan@email.com")).thenReturn(true);
 
-        assertThrows(UsuarioException.class,
-                () -> usuarioService.crearUsuario(crearRequest("juan@email.com", "Password123!")));
+        UsuarioCreateRequest request = crearRequest("juan@email.com", "Password123!");
+        assertThrows(UsuarioException.class, () -> usuarioService.crearUsuario(request));
     }
 
     @Test
@@ -113,8 +110,8 @@ class UsuarioServiceTest {
         when(usuarioRepository.existsByCorreo("juan@email.com")).thenReturn(false);
         when(usuarioRepository.existsByClienteId(1L)).thenReturn(true);
 
-        assertThrows(UsuarioException.class,
-                () -> usuarioService.crearUsuario(crearRequest("juan@email.com", "Password123!")));
+        UsuarioCreateRequest request = crearRequest("juan@email.com", "Password123!");
+        assertThrows(UsuarioException.class, () -> usuarioService.crearUsuario(request));
     }
 
     @Test

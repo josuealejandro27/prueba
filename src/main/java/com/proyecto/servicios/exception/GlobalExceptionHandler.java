@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.net.SocketTimeoutException;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
@@ -33,6 +34,8 @@ import java.util.concurrent.TimeoutException;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final String BAD_REQUEST_CODE = "BAD_REQUEST";
 
     @ExceptionHandler(CatalogoException.class)
     public ResponseEntity<ApiResponse<Void>> manejarCatalogoException(CatalogoException ex) {
@@ -49,7 +52,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.<Void>builder()
                         .code(ex.getCode())
                         .message(ex.getMessage())
-                        .timestamp(LocalDateTime.now())
+                        .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                         .data(null)
                         .build());
     }
@@ -61,7 +64,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.<Void>builder()
                         .code(ex.getCode())
                         .message(ex.getMessage())
-                        .timestamp(LocalDateTime.now())
+                        .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                         .data(null)
                         .build());
     }
@@ -73,7 +76,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.<Void>builder()
                         .code(ex.getCode())
                         .message(ex.getMessage())
-                        .timestamp(LocalDateTime.now())
+                        .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                         .data(null)
                         .build());
     }
@@ -85,7 +88,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.<Void>builder()
                         .code(ex.getCode())
                         .message(ex.getMessage())
-                        .timestamp(LocalDateTime.now())
+                        .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                         .data(null)
                         .build());
     }
@@ -97,7 +100,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.<Void>builder()
                         .code(ex.getCode())
                         .message(ex.getMessage())
-                        .timestamp(LocalDateTime.now())
+                        .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                         .data(null)
                         .build());
     }
@@ -115,7 +118,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.<Map<String, String>>builder()
                         .code("VALIDATION_ERROR")
                         .message("Error de validación en los campos")
-                        .timestamp(LocalDateTime.now())
+                        .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                         .data(errores)
                         .build());
     }
@@ -130,7 +133,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.<Map<String, String>>builder()
                         .code("VALIDATION_ERROR")
                         .message("Error de validación en los campos")
-                        .timestamp(LocalDateTime.now())
+                        .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                         .data(errores)
                         .build());
     }
@@ -172,7 +175,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.<Void>builder()
                         .code("CONFLICT")
                         .message("El recurso ya existe o viola una restricción de integridad")
-                        .timestamp(LocalDateTime.now())
+                        .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                         .data(null)
                         .build());
     }
@@ -182,9 +185,9 @@ public class GlobalExceptionHandler {
         log.error("Cuerpo de la petición inválido: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ApiResponse.<Void>builder()
-                        .code("BAD_REQUEST")
+                        .code(BAD_REQUEST_CODE)
                         .message("El cuerpo de la petición es inválido o tiene un formato incorrecto")
-                        .timestamp(LocalDateTime.now())
+                        .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                         .data(null)
                         .build());
     }
@@ -194,9 +197,9 @@ public class GlobalExceptionHandler {
         log.error("Parámetro requerido faltante: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ApiResponse.<Void>builder()
-                        .code("BAD_REQUEST")
+                        .code(BAD_REQUEST_CODE)
                         .message("Falta el parámetro requerido: " + ex.getParameterName())
-                        .timestamp(LocalDateTime.now())
+                        .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                         .data(null)
                         .build());
     }
@@ -206,9 +209,9 @@ public class GlobalExceptionHandler {
         log.error("Tipo de parámetro inválido: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ApiResponse.<Void>builder()
-                        .code("BAD_REQUEST")
+                        .code(BAD_REQUEST_CODE)
                         .message("El valor del parámetro '" + ex.getName() + "' no es válido")
-                        .timestamp(LocalDateTime.now())
+                        .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                         .data(null)
                         .build());
     }
@@ -220,7 +223,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.<Void>builder()
                         .code("METHOD_NOT_ALLOWED")
                         .message("Método HTTP no soportado para este recurso")
-                        .timestamp(LocalDateTime.now())
+                        .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                         .data(null)
                         .build());
     }
@@ -232,7 +235,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.<Void>builder()
                         .code("NOT_FOUND")
                         .message("Recurso no encontrado: " + ex.getResourcePath())
-                        .timestamp(LocalDateTime.now())
+                        .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                         .data(null)
                         .build());
     }
@@ -244,9 +247,8 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ApiResponse.<Void>builder()
                         .code("ERROR_INTERNO")
-                        .message("No se pudo completar la operación por un fallo interno; "
-                                + "repórtelo indicando el folio " + folio)
-                        .timestamp(LocalDateTime.now())
+                        .message("No se pudo completar el pago con el proveedor Gestopago. Verifique los datos o reintente más tarde.")
+                        .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                         .data(null)
                         .build());
     }
@@ -258,7 +260,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.<Void>builder()
                         .code("FORBIDDEN")
                         .message("Acceso denegado")
-                        .timestamp(LocalDateTime.now())
+                        .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                         .data(null)
                         .build());
     }
@@ -270,7 +272,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.<Void>builder()
                         .code("UNAUTHORIZED")
                         .message("Credenciales inválidas")
-                        .timestamp(LocalDateTime.now())
+                        .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                         .data(null)
                         .build());
     }

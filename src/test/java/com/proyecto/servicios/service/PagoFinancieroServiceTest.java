@@ -60,6 +60,9 @@ class PagoFinancieroServiceTest {
     @Mock
     private GestoPagoTokenService tokenService;
 
+    @Mock
+    private com.proyecto.servicios.service.OtpService otpService;
+
     private PagoFinancieroServiceImpl pagoService;
 
     private PagoRequest pagoRequest;
@@ -71,7 +74,7 @@ class PagoFinancieroServiceTest {
     void setUp() {
         pagoService = new PagoFinancieroServiceImpl(
                 persistenceHelper, cryptoService, txClient, transaccionRepository,
-                cacheRepository, tokenService, 83
+                cacheRepository, tokenService, otpService, 83, false
         );
 
         titular = new PersonaFisica();
@@ -95,7 +98,7 @@ class PagoFinancieroServiceTest {
                 .referencia("5512345678")
                 .bandera("T")
                 .pin("Password123!")
-                .upc("123456789012")
+                .upc("K7M2P9X4Q8")
                 .idempotencyKey("idemp-test-999")
                 .build();
 
@@ -119,7 +122,7 @@ class PagoFinancieroServiceTest {
                 .idProducto(201L)
                 .producto("Recarga 100")
                 .precio(new BigDecimal("100.00"))
-                .upc("123456789012")
+                .upc("1234567890")
                 .tipoReferencia("t")
                 .activo(true)
                 .build();
@@ -161,7 +164,7 @@ class PagoFinancieroServiceTest {
                 .folioProveedor("AUT-112233")
                 .build();
 
-        when(persistenceHelper.liquidarExito(eq(10L), eq(responseGp))).thenReturn(txExitosa);
+        when(persistenceHelper.liquidarExito(10L, responseGp)).thenReturn(txExitosa);
 
         PagoResponse esperado = PagoResponse.builder()
                 .folio("folio-uuid-10")
@@ -180,7 +183,7 @@ class PagoFinancieroServiceTest {
         assertThat(resultado.getCodigoRespuestaProveedor()).isEqualTo("0");
 
         verify(persistenceHelper).marcarEnviandoAProveedor(10L);
-        verify(persistenceHelper).liquidarExito(eq(10L), eq(responseGp));
+        verify(persistenceHelper).liquidarExito(10L, responseGp);
         verify(persistenceHelper, never()).liquidarRechazo(any(), any());
     }
 
@@ -210,7 +213,7 @@ class PagoFinancieroServiceTest {
                 .codigoRespuestaProveedor("01")
                 .build();
 
-        when(persistenceHelper.liquidarExito(eq(10L), eq(responseGp))).thenReturn(txExitosa);
+        when(persistenceHelper.liquidarExito(10L, responseGp)).thenReturn(txExitosa);
 
         PagoResponse esperado = PagoResponse.builder()
                 .folio("folio-uuid-10")
@@ -224,7 +227,7 @@ class PagoFinancieroServiceTest {
 
         assertThat(resultado.getEstado()).isEqualTo(EstadoTransaccion.EXITOSA);
         assertThat(resultado.getCodigoRespuestaProveedor()).isEqualTo("01");
-        verify(persistenceHelper).liquidarExito(eq(10L), eq(responseGp));
+        verify(persistenceHelper).liquidarExito(10L, responseGp);
     }
 
     @Test
@@ -252,7 +255,7 @@ class PagoFinancieroServiceTest {
                 .codigoRespuestaProveedor("ERR-99")
                 .build();
 
-        when(persistenceHelper.liquidarRechazo(eq(10L), eq(responseGp))).thenReturn(txRechazada);
+        when(persistenceHelper.liquidarRechazo(10L, responseGp)).thenReturn(txRechazada);
 
         PagoResponse esperado = PagoResponse.builder()
                 .folio("folio-uuid-10")
@@ -267,8 +270,73 @@ class PagoFinancieroServiceTest {
 
         assertThat(resultado.getEstado()).isEqualTo(EstadoTransaccion.RECHAZADA);
         assertThat(resultado.getCodigoRespuestaProveedor()).isEqualTo("ERR-99");
-        verify(persistenceHelper).liquidarRechazo(eq(10L), eq(responseGp));
+        verify(persistenceHelper).liquidarRechazo(10L, responseGp);
         verify(persistenceHelper, never()).liquidarExito(any(), any());
+    }
+
+    @Test
+    @DisplayName("Flujo rechazo por Gestopago con Brevo configurado: despacha recibo de compra rechazada exitosamente por correo")
+    void procesarPago_RechazoPorGestopago_DespachaReciboDigitalPorCorreo() {
+        com.proyecto.servicios.service.BrevoEmailService brevoMock = mock(com.proyecto.servicios.service.BrevoEmailService.class);
+        PagoFinancieroServiceImpl pagoServiceConBrevo = new PagoFinancieroServiceImpl(
+                persistenceHelper, cryptoService, txClient, transaccionRepository,
+                cacheRepository, tokenService, otpService, brevoMock, 83, false
+        );
+
+        when(persistenceHelper.buscarPorIdempotenciaValidandoConsistencia(pagoRequest)).thenReturn(Optional.empty());
+        when(persistenceHelper.verificarIdempotencia("idemp-test-999")).thenReturn(Optional.empty());
+        when(persistenceHelper.iniciarYReservarSaldo(pagoRequest)).thenReturn(txEnProceso);
+        when(cryptoService.firmar(any(GestoPagoTxRequest.class))).thenReturn("firma-aes-base64");
+
+        GestoPagoTxResponse responseGp = GestoPagoTxResponse.builder()
+                .codigo("-1")
+                .mensaje("Operación no completada en plataforma externa")
+                .build();
+        when(txClient.enviarTransaccion(any(GestoPagoTxRequest.class))).thenReturn(responseGp);
+
+        TransaccionFinanciera txRechazada = TransaccionFinanciera.builder()
+                .id(10L)
+                .folio("folio-uuid-10")
+                .idempotencyKey("idemp-test-999")
+                .cuenta(cuenta)
+                .monto(new BigDecimal("100.00"))
+                .referencia("5512345678")
+                .estado(EstadoTransaccion.RECHAZADA)
+                .codigoRespuestaProveedor("-1")
+                .build();
+        when(persistenceHelper.liquidarRechazo(10L, responseGp)).thenReturn(txRechazada);
+
+        PagoResponse esperado = PagoResponse.builder()
+                .folio("folio-uuid-10")
+                .estado(EstadoTransaccion.RECHAZADA)
+                .codigoRespuestaProveedor("-1")
+                .correoNotificacion("josuealejandro15.16@gmail.com")
+                .build();
+        when(persistenceHelper.construirPagoResponse(txRechazada)).thenReturn(esperado);
+        when(persistenceHelper.resolverContactoTitular(txRechazada)).thenReturn(
+                new TransaccionPersistenceHelper.ContactoTitular("josuealejandro15.16@gmail.com", "Josue Esparza")
+        );
+        when(brevoMock.enviarReciboTransaccion(
+                eq("josuealejandro15.16@gmail.com"),
+                eq("Josue Esparza"),
+                any(PagoResponse.class),
+                any(),
+                any(),
+                eq("5512345678")
+        )).thenReturn(true);
+
+        PagoResponse resultado = pagoServiceConBrevo.procesarPago(pagoRequest);
+
+        assertThat(resultado.getEstado()).isEqualTo(EstadoTransaccion.RECHAZADA);
+        assertThat(resultado.isReciboEnviadoPorCorreo()).isTrue();
+        verify(brevoMock).enviarReciboTransaccion(
+                eq("josuealejandro15.16@gmail.com"),
+                eq("Josue Esparza"),
+                any(PagoResponse.class),
+                any(),
+                any(),
+                eq("5512345678")
+        );
     }
 
     @Test
@@ -488,5 +556,42 @@ class PagoFinancieroServiceTest {
         assertThat(resultado.getFolio()).isEqualTo("folio-uuid-10");
         assertThat(resultado.getEstado()).isEqualTo(EstadoTransaccion.EN_PROCESO);
         verify(persistenceHelper).validarPropiedadCuenta(cuenta);
+    }
+
+    @Test
+    @DisplayName("ProcesarPago con token OTP inválido debe rechazar con UsuarioException (OTP_NO_AUTORIZADO)")
+    void procesarPago_ConOtpInvalido_LanzaExcepcion() {
+        pagoRequest.setOtpAuthToken("token-invalido");
+        when(otpService.verificarAutorizacionOperacion(eq(pagoRequest.getIdempotencyKey()), eq("token-invalido")))
+                .thenReturn(false);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> pagoService.procesarPago(pagoRequest))
+                .isInstanceOf(com.proyecto.servicios.exception.UsuarioException.class)
+                .satisfies(ex -> {
+                    com.proyecto.servicios.exception.UsuarioException ue = (com.proyecto.servicios.exception.UsuarioException) ex;
+                    assertThat(ue.getCode()).isEqualTo("OTP_NO_AUTORIZADO");
+                });
+
+        verify(persistenceHelper, never()).iniciarYReservarSaldo(any());
+        verify(txClient, never()).enviarTransaccion(any());
+    }
+
+    @Test
+    @DisplayName("ProcesarPago con OTP obligatorio pero sin token debe lanzar UsuarioException (OTP_REQUERIDO)")
+    void procesarPago_CuandoOtpObligatorioYSinToken_LanzaExcepcion() {
+        PagoFinancieroServiceImpl serviceConOtpRequerido = new PagoFinancieroServiceImpl(
+                persistenceHelper, cryptoService, txClient, transaccionRepository,
+                cacheRepository, tokenService, otpService, 83, true
+        );
+        pagoRequest.setOtpAuthToken(null);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> serviceConOtpRequerido.procesarPago(pagoRequest))
+                .isInstanceOf(com.proyecto.servicios.exception.UsuarioException.class)
+                .satisfies(ex -> {
+                    com.proyecto.servicios.exception.UsuarioException ue = (com.proyecto.servicios.exception.UsuarioException) ex;
+                    assertThat(ue.getCode()).isEqualTo("OTP_REQUERIDO");
+                });
+
+        verify(persistenceHelper, never()).iniciarYReservarSaldo(any());
     }
 }

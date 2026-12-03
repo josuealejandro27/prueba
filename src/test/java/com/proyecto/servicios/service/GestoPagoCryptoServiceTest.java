@@ -31,8 +31,9 @@ class GestoPagoCryptoServiceTest {
 
         String cifrado = cryptoService.cifrar(mensaje);
 
-        assertThat(cifrado).isNotNull();
-        assertThat(cifrado).isNotEqualTo(mensaje);
+        assertThat(cifrado)
+                .isNotNull()
+                .isNotEqualTo(mensaje);
 
         String descifrado = cryptoService.descifrar(cifrado);
         assertThat(descifrado).isEqualTo(mensaje);

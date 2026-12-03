@@ -20,8 +20,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Slf4j
 public class PersonasServiceImpl implements PersonaService {
-    @Autowired
-    private PersonasRepository personasRepository;
+
+    private final PersonasRepository personasRepository;
+
+    public PersonasServiceImpl(PersonasRepository personasRepository) {
+        this.personasRepository = personasRepository;
+    }
     @Override
     public PersonaResponse creaPersona(PersonasRequest personasRequest) {
         PersonaResponse person=new PersonaResponse();

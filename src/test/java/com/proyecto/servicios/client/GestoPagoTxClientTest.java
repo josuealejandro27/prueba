@@ -83,11 +83,12 @@ class GestoPagoTxClientTest {
 
         String json = objectMapper.writeValueAsString(request);
 
-        assertThat(json).contains("\"idProveedor\":83");
-        assertThat(json).contains("\"idService\":101");
-        assertThat(json).contains("\"telefono\":\"5512345678\"");
-        assertThat(json).contains("\"montoPago\":99.90");
-        assertThat(json).contains("\"firma\":\"firma-cifrada-base64\"");
+        assertThat(json)
+                .contains("\"idProveedor\":83")
+                .contains("\"idService\":101")
+                .contains("\"telefono\":\"5512345678\"")
+                .contains("\"montoPago\":99.90")
+                .contains("\"firma\":\"firma-cifrada-base64\"");
     }
 }
 

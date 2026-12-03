@@ -2,7 +2,7 @@ package com.proyecto.servicios;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.LoggerContext;
+
 import ch.qos.logback.core.read.ListAppender;
 import com.proyecto.servicios.entity.gestopago.GestoPagoToken;
 import com.proyecto.servicios.entity.mongo.CatalogoProductosCache;
@@ -228,17 +228,32 @@ class CatalogoProductoEndToEndTest {
     private EntityManager entityManager;
 
     @Autowired
+    private com.proyecto.servicios.service.SesionService sesionService;
+
+    @Autowired
     private TestRestTemplate testRestTemplate;
 
     @Value("${jwt.secret}")
     private String jwtSecret;
 
     private ResponseEntity<String> consultarCatalogoAutenticado() {
+        com.proyecto.servicios.entity.clientes.Usuario usuario = usuarioRepository.findByCorreo("test-catalogo@empresa.com")
+                .orElseGet(() -> {
+                    com.proyecto.servicios.entity.clientes.Usuario u = new com.proyecto.servicios.entity.clientes.Usuario();
+                    u.setCorreo("test-catalogo@empresa.com");
+                    u.setActivo(true);
+                    u.setProveedor("LOCAL");
+                    return usuarioRepository.save(u);
+                });
+
         String token = Jwts.builder()
-                .setSubject("test-catalogo")
+                .setSubject(usuario.getCorreo())
                 .setExpiration(new Date(System.currentTimeMillis() + 60000))
                 .signWith(Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8)), SignatureAlgorithm.HS256)
                 .compact();
+
+        sesionService.registrarNuevaSesion(usuario, token, "TEST", "E2E_TEST", "127.0.0.1");
+
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(token);
         return testRestTemplate.exchange("/catalogo/productos", HttpMethod.POST, new HttpEntity<>(headers), String.class);
@@ -482,7 +497,7 @@ class CatalogoProductoEndToEndTest {
                 .getLogger("com.proyecto.servicios.service.Impl.ProductoCatalogoServiceImpl");
         ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender = new ListAppender<>();
         appender.start();
-        LoggerContext contexto = (LoggerContext) logger.getLoggerContext();
+
         Level nivelOriginal = logger.getLevel();
         logger.setLevel(Level.INFO);
         logger.addAppender(appender);

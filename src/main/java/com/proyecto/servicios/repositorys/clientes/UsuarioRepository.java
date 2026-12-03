@@ -19,7 +19,11 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long>, JpaSpec
 
     Optional<Usuario> findByClienteId(Long clienteId);
 
+    Optional<Usuario> findByGoogleSub(String googleSub);
+
     boolean existsByCorreo(String correo);
 
     boolean existsByClienteId(Long clienteId);
+
+    boolean existsByGoogleSub(String googleSub);
 }

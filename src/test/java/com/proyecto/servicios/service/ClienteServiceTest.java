@@ -60,14 +60,15 @@ class ClienteServiceTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        clienteService = new ClienteServiceImpl();
-        injectField("personaFisicaRepository", personaFisicaRepository);
-        injectField("cuentaBancariaRepository", cuentaBancariaRepository);
-        injectField("catalogoGenerosRepository", catalogoGenerosRepository);
-        injectField("catalogoPaisRepository", catalogoPaisRepository);
-        injectField("catalogoEstadoCivilRepository", catalogoEstadoCivilRepository);
-        injectField("usuarioRepository", usuarioRepository);
-        injectField("passwordEncoder", passwordEncoder);
+        clienteService = new ClienteServiceImpl(
+                personaFisicaRepository,
+                cuentaBancariaRepository,
+                catalogoGenerosRepository,
+                catalogoPaisRepository,
+                catalogoEstadoCivilRepository,
+                usuarioRepository,
+                passwordEncoder
+        );
 
         request = new ClienteRequest();
         request.setNombre("Juan");

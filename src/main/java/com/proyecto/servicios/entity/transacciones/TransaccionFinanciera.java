@@ -11,6 +11,7 @@ import lombok.*;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.LocalDateTime;
 
 /**
@@ -80,6 +81,12 @@ public class TransaccionFinanciera {
     @Column(length = 100, name = "folio_proveedor")
     private String folioProveedor;
 
+    @Column(length = 10, name = "upc")
+    private String upc;
+
+    @Column(name = "fecha_envio")
+    private LocalDateTime fechaEnvio;
+
     @Column(nullable = false, name = "fecha_creacion", updatable = false)
     private LocalDateTime fechaCreacion;
 
@@ -88,7 +95,7 @@ public class TransaccionFinanciera {
 
     @PrePersist
     public void prePersist() {
-        LocalDateTime ahora = LocalDateTime.now();
+        LocalDateTime ahora = LocalDateTime.now(Clock.systemDefaultZone());
         if (fechaCreacion == null) {
             fechaCreacion = ahora;
         }
@@ -102,7 +109,7 @@ public class TransaccionFinanciera {
 
     @PreUpdate
     public void preUpdate() {
-        fechaActualizacion = LocalDateTime.now();
+        fechaActualizacion = LocalDateTime.now(Clock.systemDefaultZone());
         if (monto != null) {
             monto = monto.setScale(2, RoundingMode.HALF_UP);
         }

@@ -25,6 +25,7 @@ public class CuentaBancaria {
 
     @NotBlank(message = "El número de cuenta es obligatorio")
     @Size(min = 16, max = 16, message = "El número de cuenta debe tener exactamente 16 caracteres")
+    @Pattern(regexp = "^\\d{16}$", message = "El número de cuenta debe contener únicamente 16 dígitos numéricos")
     @Column(nullable = false, unique = true, length = 16, name = "numero_cuenta")
     private String numeroCuenta;
 

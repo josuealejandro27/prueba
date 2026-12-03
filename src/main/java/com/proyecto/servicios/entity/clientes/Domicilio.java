@@ -42,11 +42,13 @@ public class Domicilio {
     private String colonia;
 
     @NotBlank(message = "El municipio es obligatorio")
+    @Pattern(regexp = "^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\\s.]+$", message = "El municipio solo puede contener letras y espacios")
     @Size(max = 100, message = "El municipio no puede tener más de 100 caracteres")
     @Column(nullable = false, name = "municipio", columnDefinition = "TEXT")
     private String municipio;
 
     @NotBlank(message = "El estado es obligatorio")
+    @Pattern(regexp = "^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\\s.]+$", message = "El estado solo puede contener letras y espacios")
     @Size(max = 100, message = "El estado no puede tener más de 100 caracteres")
     @Column(nullable = false, name = "estado", columnDefinition = "TEXT")
     private String estado;
@@ -58,6 +60,7 @@ public class Domicilio {
     private Integer cp;
 
     @NotBlank(message = "El país es obligatorio")
+    @Pattern(regexp = "^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\\s.]+$", message = "El país solo puede contener letras y espacios")
     @Size(max = 100, message = "El país no puede tener más de 100 caracteres")
     @Column(nullable = false, name = "pais", columnDefinition = "TEXT")
     private String pais;

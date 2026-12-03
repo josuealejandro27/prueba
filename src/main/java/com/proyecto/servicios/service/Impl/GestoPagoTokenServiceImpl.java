@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
@@ -95,6 +96,6 @@ public class GestoPagoTokenServiceImpl implements GestoPagoTokenService {
             return true;
         }
         LocalDateTime expira = token.getFechaActualizacion().plusSeconds(token.getExpiresIn());
-        return expira.isAfter(LocalDateTime.now().plusSeconds(MARGEN_VIGENCIA_SEGUNDOS));
+        return expira.isAfter(LocalDateTime.now(Clock.systemDefaultZone()).plusSeconds(MARGEN_VIGENCIA_SEGUNDOS));
     }
 }

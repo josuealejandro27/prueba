@@ -11,7 +11,6 @@ import com.proyecto.servicios.model.gestopago.GestoPagoTxResponse;
 import com.proyecto.servicios.model.transacciones.PagoRequest;
 import com.proyecto.servicios.model.transacciones.PagoResponse;
 import com.proyecto.servicios.repositorys.clientes.CuentaBancariaRepository;
-import com.proyecto.servicios.repositorys.clientes.PersonaFisicaRepository;
 import com.proyecto.servicios.repositorys.clientes.UsuarioRepository;
 import com.proyecto.servicios.repositorys.transacciones.TransaccionFinancieraRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -26,6 +25,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -45,32 +46,26 @@ public class TransaccionPersistenceHelper {
     public static final int MAX_INTENTOS_FALLIDOS_PIN = 3;
 
     private static final Pattern PATRON_BCRYPT = Pattern.compile("^\\$2[aby]\\$\\d{2}\\$.{53}$");
+    private static final Pattern PATRON_UPC_10 = Pattern.compile("^(?=.*[A-Za-z])[A-Za-z0-9]{10}$");
+    private static final String UPC_LETRAS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+    private static final String UPC_ALFANUM = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final CuentaBancariaRepository cuentaRepository;
     private final TransaccionFinancieraRepository transaccionRepository;
     private final UsuarioRepository usuarioRepository;
-    private final PersonaFisicaRepository personaFisicaRepository;
     private final PasswordEncoder passwordEncoder;
 
     private final Map<String, AtomicInteger> intentosFallidosPinPorCuenta = new ConcurrentHashMap<>();
-
-    public TransaccionPersistenceHelper(CuentaBancariaRepository cuentaRepository,
-                                        TransaccionFinancieraRepository transaccionRepository,
-                                        UsuarioRepository usuarioRepository,
-                                        PasswordEncoder passwordEncoder) {
-        this(cuentaRepository, transaccionRepository, usuarioRepository, null, passwordEncoder);
-    }
 
     @Autowired
     public TransaccionPersistenceHelper(CuentaBancariaRepository cuentaRepository,
                                         TransaccionFinancieraRepository transaccionRepository,
                                         UsuarioRepository usuarioRepository,
-                                        PersonaFisicaRepository personaFisicaRepository,
                                         PasswordEncoder passwordEncoder) {
         this.cuentaRepository = cuentaRepository;
         this.transaccionRepository = transaccionRepository;
         this.usuarioRepository = usuarioRepository;
-        this.personaFisicaRepository = personaFisicaRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -144,6 +139,9 @@ public class TransaccionPersistenceHelper {
         cuenta.setSaldo(nuevoSaldo);
         cuentaRepository.save(cuenta);
 
+        String upcFinal = generarONormalizarUpc10Digitos(request.getUpc());
+        request.setUpc(upcFinal);
+
         TransaccionFinanciera tx = TransaccionFinanciera.builder()
                 .folio(UUID.randomUUID().toString())
                 .idempotencyKey(request.getIdempotencyKey())
@@ -155,6 +153,7 @@ public class TransaccionPersistenceHelper {
                 .idServicio(request.getIdServicio())
                 .idProducto(request.getIdProducto())
                 .referencia(request.getReferencia())
+                .upc(upcFinal)
                 .codigoRespuestaProveedor(MARCA_RESERVADA_PRE_ENVIO)
                 .mensajeProveedor("Reserva de saldo aplicada localmente")
                 .build();
@@ -170,6 +169,7 @@ public class TransaccionPersistenceHelper {
                     "No se puede enviar al proveedor una transacción en estado " + tx.getEstado(),
                     HttpStatus.CONFLICT);
         }
+        tx.setFechaEnvio(LocalDateTime.now(Clock.systemDefaultZone()));
         tx.setCodigoRespuestaProveedor(MARCA_ENVIADA_PROVEEDOR);
         tx.setMensajeProveedor("Petición enviada al proveedor externo Gestopago");
         transaccionRepository.save(tx);
@@ -198,9 +198,16 @@ public class TransaccionPersistenceHelper {
         cuenta.setSaldo(cuenta.getSaldo().add(tx.getMonto()));
         cuentaRepository.save(cuenta);
 
+        String codigo = (response != null && response.getCodigo() != null && !response.getCodigo().isBlank())
+                ? response.getCodigo()
+                : "-1";
+        String mensaje = (response != null && response.getMensaje() != null && !response.getMensaje().isBlank())
+                ? sanitizarMensajeProveedor(response.getMensaje())
+                : "No se pudo completar el pago con el proveedor Gestopago (-1)";
+
         tx.setEstado(EstadoTransaccion.RECHAZADA);
-        tx.setCodigoRespuestaProveedor(response != null && response.getCodigo() != null ? response.getCodigo() : "RECHAZADO");
-        tx.setMensajeProveedor(response != null && response.getMensaje() != null ? response.getMensaje() : "Transacción rechazada por el proveedor");
+        tx.setCodigoRespuestaProveedor(codigo);
+        tx.setMensajeProveedor(mensaje);
         tx.setFolioProveedor(response != null ? response.getFolio() : null);
         return transaccionRepository.save(tx);
     }
@@ -210,9 +217,10 @@ public class TransaccionPersistenceHelper {
         TransaccionFinanciera tx = obtenerTransaccionConLock(txId);
         validarTransicionDesdeEnProceso(tx, EstadoTransaccion.TIMEOUT);
 
+        log.warn("Timeout de comunicación con Gestopago para tx {}: {}", tx.getFolio(), detalle);
         tx.setEstado(EstadoTransaccion.TIMEOUT);
         tx.setCodigoRespuestaProveedor("TIMEOUT");
-        tx.setMensajeProveedor("Timeout de comunicación con Gestopago; operación en custodia para conciliación: " + detalle);
+        tx.setMensajeProveedor("Tiempo de espera agotado con el proveedor Gestopago (TIMEOUT)");
         return transaccionRepository.save(tx);
     }
 
@@ -221,15 +229,73 @@ public class TransaccionPersistenceHelper {
         TransaccionFinanciera tx = obtenerTransaccionConLock(txId);
         validarTransicionDesdeEnProceso(tx, EstadoTransaccion.RECHAZADA);
 
+        log.error("Fallo de comunicación con Gestopago para tx {}: {}", tx.getFolio(), detalle);
         CuentaBancaria cuenta = cuentaRepository.findByNumeroCuentaForUpdate(tx.getCuenta().getNumeroCuenta())
                 .orElseThrow(() -> new CuentaNoEncontradaException(tx.getCuenta().getNumeroCuenta()));
         cuenta.setSaldo(cuenta.getSaldo().add(tx.getMonto()));
         cuentaRepository.save(cuenta);
 
         tx.setEstado(EstadoTransaccion.RECHAZADA);
-        tx.setCodigoRespuestaProveedor("ERROR_COMUNICACION");
-        tx.setMensajeProveedor("Fallo de comunicación con Gestopago: " + detalle);
+        tx.setCodigoRespuestaProveedor("-1");
+        tx.setMensajeProveedor("No se pudo completar el pago con el proveedor Gestopago (-1)");
         return transaccionRepository.save(tx);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public TransaccionFinanciera registrarTransaccionRechazadaPorSaldo(PagoRequest request, String detalleError) {
+        CuentaBancaria cuenta = cuentaRepository.findByNumeroCuenta(request.getNumeroCuenta())
+                .orElse(null);
+
+        String upcFinal = generarONormalizarUpc10Digitos(request.getUpc());
+        String mensaje = "Saldo insuficiente en la cuenta bancaria (-1)";
+
+        TransaccionFinanciera tx = TransaccionFinanciera.builder()
+                .folio(UUID.randomUUID().toString())
+                .idempotencyKey(request.getIdempotencyKey())
+                .cuenta(cuenta)
+                .monto(request.getMonto() != null ? request.getMonto() : BigDecimal.ZERO)
+                .tipoOperacion(TipoOperacion.PAGO_SERVICIO)
+                .estado(EstadoTransaccion.RECHAZADA)
+                .idDistribuidor(request.getIdDistribuidor())
+                .idServicio(request.getIdServicio())
+                .idProducto(request.getIdProducto())
+                .referencia(request.getReferencia())
+                .upc(upcFinal)
+                .codigoRespuestaProveedor("-1")
+                .mensajeProveedor(mensaje)
+                .fechaCreacion(LocalDateTime.now(Clock.systemDefaultZone()))
+                .fechaActualizacion(LocalDateTime.now(Clock.systemDefaultZone()))
+                .build();
+
+        return transaccionRepository.save(tx);
+    }
+
+    public static String sanitizarMensajeProveedor(String mensaje) {
+        if (mensaje == null || mensaje.isBlank()) {
+            return "No se pudo completar el pago con el proveedor Gestopago (-1)";
+        }
+        String limpio = mensaje.trim();
+        int idx = limpio.indexOf("(-1)");
+        if (idx != -1) {
+            return limpio.substring(0, idx + 4).trim();
+        }
+        int pos = limpio.indexOf(": [");
+        if (pos != -1) {
+            limpio = limpio.substring(0, pos).trim();
+        }
+        int httpIdx = limpio.indexOf("http");
+        if (httpIdx != -1) {
+            int colonIdx = limpio.lastIndexOf(":", httpIdx);
+            if (colonIdx != -1) {
+                limpio = limpio.substring(0, colonIdx).trim();
+            } else {
+                return "No se pudo completar el pago con el proveedor Gestopago (-1)";
+            }
+        }
+        if (limpio.endsWith(":")) {
+            limpio = limpio.substring(0, limpio.length() - 1).trim();
+        }
+        return limpio.isEmpty() ? "No se pudo completar el pago con el proveedor Gestopago (-1)" : limpio;
     }
 
     /**
@@ -318,7 +384,70 @@ public class TransaccionPersistenceHelper {
         return transaccionRepository.save(tx);
     }
 
-    @Transactional(readOnly = true)
+    public record ContactoTitular(String correo, String nombreCompleto) {}
+
+    public ContactoTitular resolverContactoTitular(TransaccionFinanciera tx) {
+        String correo = null;
+        String nombre = null;
+
+        String numCuenta = (tx != null && tx.getCuenta() != null) ? tx.getCuenta().getNumeroCuenta() : null;
+        if (numCuenta != null && !numCuenta.isBlank()) {
+            try {
+                Optional<CuentaBancaria> cOpt = cuentaRepository.findByNumeroCuentaWithPersonaFisica(numCuenta);
+                if (cOpt.isPresent() && cOpt.get().getPersonaFisica() != null) {
+                    PersonaFisica pf = cOpt.get().getPersonaFisica();
+                    correo = pf.getCorreo();
+                    nombre = construirNombreCompleto(pf);
+                }
+            } catch (Exception e) {
+                log.warn("No se pudo cargar PersonaFisica para cuenta {}: {}", numCuenta, e.getMessage());
+            }
+        }
+
+        if (correo == null || correo.isBlank()) {
+            try {
+                Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+                if (auth != null && auth.getName() != null && !auth.getName().isBlank()
+                        && !"anonymousUser".equalsIgnoreCase(auth.getName())) {
+                    correo = auth.getName().trim();
+                }
+            } catch (Exception ignored) {}
+        }
+
+        if ((nombre == null || nombre.isBlank() || "Estimado Cliente".equalsIgnoreCase(nombre.trim()))
+                && correo != null && !correo.isBlank()) {
+            try {
+                Optional<Usuario> uOpt = usuarioRepository.findByCorreoWithCliente(correo);
+                if (uOpt.isPresent() && uOpt.get().getCliente() != null) {
+                    nombre = construirNombreCompleto(uOpt.get().getCliente());
+                }
+            } catch (Exception ignored) {}
+        }
+
+        if (nombre == null || nombre.isBlank()) {
+            nombre = "Estimado Cliente";
+        }
+
+        return new ContactoTitular(correo, nombre);
+    }
+
+    public static String construirNombreCompleto(PersonaFisica pf) {
+        if (pf == null) {
+            return "Estimado Cliente";
+        }
+        try {
+            StringBuilder sb = new StringBuilder();
+            if (pf.getNombre() != null && !pf.getNombre().isBlank()) sb.append(pf.getNombre().trim());
+            if (pf.getSegundoNombre() != null && !pf.getSegundoNombre().isBlank()) sb.append(" ").append(pf.getSegundoNombre().trim());
+            if (pf.getApellidoPaterno() != null && !pf.getApellidoPaterno().isBlank()) sb.append(" ").append(pf.getApellidoPaterno().trim());
+            if (pf.getApellidoMaterno() != null && !pf.getApellidoMaterno().isBlank()) sb.append(" ").append(pf.getApellidoMaterno().trim());
+            String res = sb.toString().trim();
+            return res.isEmpty() ? "Estimado Cliente" : res;
+        } catch (Exception e) {
+            return "Estimado Cliente";
+        }
+    }
+
     public PagoResponse construirPagoResponse(TransaccionFinanciera tx) {
         String numCuenta = tx.getCuenta() != null ? tx.getCuenta().getNumeroCuenta() : null;
         BigDecimal saldoRestante = numCuenta != null
@@ -327,21 +456,123 @@ public class TransaccionPersistenceHelper {
                     .orElse(BigDecimal.ZERO)
                 : BigDecimal.ZERO;
 
+        LocalDateTime fechaResolucion = tx.getFechaActualizacion() != null ? tx.getFechaActualizacion() : tx.getFechaCreacion();
+        LocalDateTime fechaEnvio = tx.getFechaEnvio() != null ? tx.getFechaEnvio() : tx.getFechaCreacion();
+        String upcSeguro = generarONormalizarUpc10DigitosConSemilla(tx.getUpc(), tx.getFolio());
+        ContactoTitular contacto = resolverContactoTitular(tx);
+
         return PagoResponse.builder()
+                .tituloRecibo(resolverTituloRecibo(tx.getEstado()))
                 .folio(tx.getFolio())
                 .idempotencyKey(tx.getIdempotencyKey())
                 .numeroCuenta(numCuenta)
+                .cuentaCargoEnmascarada(enmascararCuenta(numCuenta))
                 .monto(tx.getMonto())
+                .moneda("MXN")
                 .estado(tx.getEstado())
+                .upc(upcSeguro)
+                .autorizacion(resolverAutorizacion(tx))
+                .referencia(tx.getReferencia())
+                .correoNotificacion(contacto.correo())
                 .codigoRespuestaProveedor(tx.getCodigoRespuestaProveedor())
                 .mensajeProveedor(tx.getMensajeProveedor())
+                .respuestaProveedor(tx.getMensajeProveedor())
                 .folioProveedor(tx.getFolioProveedor())
                 .saldoRestante(saldoRestante)
-                .fechaTransaccion(tx.getFechaActualizacion() != null ? tx.getFechaActualizacion() : tx.getFechaCreacion())
+                .fechaEnvio(fechaEnvio)
+                .fecha(fechaResolucion)
+                .fechaTransaccion(fechaResolucion)
                 .build();
     }
 
-    @Transactional(readOnly = true)
+    /**
+     * Garantiza que el código UPC sea una cadena alfanumérica aleatoria de exactamente 10 caracteres (nunca solo números).
+     */
+    public static String generarONormalizarUpc10Digitos(String upc) {
+        if (upc != null && PATRON_UPC_10.matcher(upc.trim()).matches()) {
+            return upc.trim().toUpperCase(java.util.Locale.ROOT);
+        }
+        return construirUpcAlfanumerico10(SECURE_RANDOM);
+    }
+
+    /**
+     * Garantiza un código UPC alfanumérico de 10 caracteres, determinista por semilla si el registro previo no tenía letras.
+     */
+    public static String generarONormalizarUpc10DigitosConSemilla(String upc, String semilla) {
+        if (upc != null && PATRON_UPC_10.matcher(upc.trim()).matches()) {
+            return upc.trim().toUpperCase(java.util.Locale.ROOT);
+        }
+        if (semilla != null && !semilla.isBlank()) {
+            return construirUpcAlfanumerico10(new java.util.Random(semilla.trim().hashCode()));
+        }
+        return generarONormalizarUpc10Digitos(null);
+    }
+
+    private static String construirUpcAlfanumerico10(java.util.Random rng) {
+        char[] chars = new char[10];
+        for (int i = 0; i < 5; i++) {
+            chars[i] = UPC_LETRAS.charAt(rng.nextInt(UPC_LETRAS.length()));
+        }
+        for (int i = 5; i < 10; i++) {
+            chars[i] = UPC_ALFANUM.charAt(rng.nextInt(UPC_ALFANUM.length()));
+        }
+        for (int i = 9; i > 1; i--) {
+            int j = 1 + rng.nextInt(i);
+            char tmp = chars[i];
+            chars[i] = chars[j];
+            chars[j] = tmp;
+        }
+        return new String(chars);
+    }
+
+    /**
+     * Enmascara el número de cuenta dejando visibles únicamente los últimos 4 dígitos.
+     */
+    public static String enmascararCuenta(String numeroCuenta) {
+        if (numeroCuenta == null || numeroCuenta.isBlank()) {
+            return null;
+        }
+        String limpia = numeroCuenta.trim();
+        if (limpia.length() <= 4) {
+            return limpia;
+        }
+        return "*".repeat(limpia.length() - 4) + limpia.substring(limpia.length() - 4);
+    }
+
+    /**
+     * Resuelve el valor de autorización para el recibo:
+     * folio de autorización en éxito, o código de proveedor ("-1") en rechazo/error.
+     */
+    public static String resolverAutorizacion(TransaccionFinanciera tx) {
+        if (tx == null) {
+            return "-1";
+        }
+        if (tx.getEstado() == EstadoTransaccion.EXITOSA
+                && tx.getFolioProveedor() != null && !tx.getFolioProveedor().isBlank()) {
+            return tx.getFolioProveedor().trim();
+        }
+        if (tx.getCodigoRespuestaProveedor() != null && !tx.getCodigoRespuestaProveedor().isBlank()) {
+            return tx.getCodigoRespuestaProveedor().trim();
+        }
+        return "-1";
+    }
+
+    /**
+     * Resuelve el título de cabecera del recibo según el estado de la transacción.
+     */
+    public static String resolverTituloRecibo(EstadoTransaccion estado) {
+        if (estado == null) {
+            return "PAGO EN PROCESO";
+        }
+        return switch (estado) {
+            case EXITOSA -> "PAGO EXITOSO";
+            case RECHAZADA -> "PAGO RECHAZADO";
+            case TIMEOUT -> "PAGO EN CUSTODIA";
+            case REVERTIDA -> "PAGO REVERTIDO";
+            default -> "PAGO EN PROCESO";
+        };
+    }
+
     public void validarPropiedadCuenta(CuentaBancaria cuenta) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || !auth.isAuthenticated() || auth.getPrincipal() == null

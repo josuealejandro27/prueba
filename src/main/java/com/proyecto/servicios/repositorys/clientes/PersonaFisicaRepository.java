@@ -7,13 +7,14 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
-import java.util.List;
 import java.util.Optional;
 
 @Repository
 public interface PersonaFisicaRepository extends JpaRepository<PersonaFisica, Long>, JpaSpecificationExecutor<PersonaFisica> {
 
     Optional<PersonaFisica> findByRfcAndCurp(String rfc, String curp);
+
+    Optional<PersonaFisica> findByCorreo(String correo);
 
     boolean existsByCurp(String curp);
 

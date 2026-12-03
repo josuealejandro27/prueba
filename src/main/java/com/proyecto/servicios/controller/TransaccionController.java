@@ -4,6 +4,7 @@ import com.proyecto.servicios.enums.ApiResponseEnum;
 import com.proyecto.servicios.enums.EstadoTransaccion;
 import com.proyecto.servicios.model.ApiResponse;
 import com.proyecto.servicios.model.transacciones.ConsultaTransaccionRequest;
+import com.proyecto.servicios.model.transacciones.EnviarReciboCorreoRequest;
 import com.proyecto.servicios.model.transacciones.PagoRequest;
 import com.proyecto.servicios.model.transacciones.PagoResponse;
 import com.proyecto.servicios.service.PagoFinancieroService;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 
 @Tag(name = "Transacciones Financieras", description = "Endpoints para procesamiento seguro de pagos de servicios y recargas electrónicas con Gestopago")
@@ -184,7 +186,7 @@ public class TransaccionController {
                     .body(ApiResponse.<PagoResponse>builder()
                             .code("TIMEOUT")
                             .message("La transacción se encuentra en custodia pendiente de confirmación por el proveedor")
-                            .timestamp(LocalDateTime.now())
+                            .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                             .data(response)
                             .build());
         }
@@ -193,7 +195,7 @@ public class TransaccionController {
                 .body(ApiResponse.<PagoResponse>builder()
                         .code("TRANSACCION_RECHAZADA")
                         .message(response.getMensajeProveedor() != null ? response.getMensajeProveedor() : "Transacción rechazada por el proveedor")
-                        .timestamp(LocalDateTime.now())
+                        .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                         .data(response)
                         .build());
     }
@@ -252,6 +254,36 @@ public class TransaccionController {
     @PostMapping(value = "/transacciones/consultar", produces = MediaType.APPLICATION_JSON_VALUE, consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiResponse<PagoResponse>> consultar(@Valid @RequestBody ConsultaTransaccionRequest request) {
         PagoResponse response = pagoService.consultarTransaccion(request);
+        return ResponseEntity.ok(ApiResponse.of(ApiResponseEnum.OK, response));
+    }
+
+    @Operation(
+            summary = "Reenviar comprobante de transacción digital por correo vía Brevo",
+            description = "Envía el comprobante digital de la transacción (exitoso o rechazado) directamente al correo del titular o a un correo alternativo mediante la infraestructura transaccional de Brevo."
+    )
+    @ApiResponses(value = {
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "200",
+                    description = "Comprobante despachado exitosamente por correo",
+                    content = @Content(
+                            mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = ApiResponse.class)
+                    )
+            ),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "400",
+                    description = "Folio o correo inválido",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE)
+            ),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "404",
+                    description = "Transacción no encontrada",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE)
+            )
+    })
+    @PostMapping(value = "/transacciones/recibo/enviar-correo", produces = MediaType.APPLICATION_JSON_VALUE, consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ApiResponse<PagoResponse>> reenviarComprobantePorCorreo(@Valid @RequestBody EnviarReciboCorreoRequest request) {
+        PagoResponse response = pagoService.reenviarComprobantePorCorreo(request);
         return ResponseEntity.ok(ApiResponse.of(ApiResponseEnum.OK, response));
     }
 }

@@ -5,11 +5,12 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
-import java.util.Date;
+
 
 @Getter
 @Setter
 @NoArgsConstructor
+@SuppressWarnings("java:S2143") // Contrato DTO de respuesta y compatibilidad con Swagger/PersonaFisica basados en java.util.Date
 public class ClienteResponse {
 
     @io.swagger.v3.oas.annotations.media.Schema(example = "1")
@@ -23,7 +24,7 @@ public class ClienteResponse {
     @io.swagger.v3.oas.annotations.media.Schema(example = "López")
     private String apellidoMaterno;
     @io.swagger.v3.oas.annotations.media.Schema(example = "1990-05-20")
-    private Date fechaNacimiento;
+    private java.util.Date fechaNacimiento;
     @io.swagger.v3.oas.annotations.media.Schema(example = "PERJ900520HDFRPN09")
     private String curp;
     @io.swagger.v3.oas.annotations.media.Schema(example = "PERJ900520AB1")

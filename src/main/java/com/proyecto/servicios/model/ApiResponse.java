@@ -5,6 +5,7 @@ import com.proyecto.servicios.enums.ApiResponseEnum;
 import lombok.Builder;
 import lombok.Getter;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 
 /**
@@ -31,7 +32,7 @@ public class ApiResponse<T> {
         return ApiResponse.<T>builder()
                 .code(response.getCode())
                 .message(response.getDefaultMessage())
-                .timestamp(LocalDateTime.now())
+                .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                 .data(data)
                 .build();
     }
@@ -40,7 +41,7 @@ public class ApiResponse<T> {
         return ApiResponse.<T>builder()
                 .code(response.getCode())
                 .message(mensajePersonalizado)
-                .timestamp(LocalDateTime.now())
+                .timestamp(LocalDateTime.now(Clock.systemDefaultZone()))
                 .data(data)
                 .build();
     }

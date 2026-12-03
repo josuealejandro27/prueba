@@ -179,6 +179,54 @@ class ProductoCatalogoServiceTest {
     }
 
     @Test
+    @DisplayName("Consulta a documentos individuales pre-cargados en MongoDB Atlas (CatalogoProducto) devuelve todos los productos")
+    void documentosIndividualesPreCargadosDevuelveCatalogo() {
+        when(cacheRepository.findById(CatalogoProductosCache.LLAVE_UNICA)).thenReturn(Optional.empty());
+
+        com.proyecto.servicios.entity.gestopago.CatalogoProducto doc1 = new com.proyecto.servicios.entity.gestopago.CatalogoProducto();
+        doc1.setId("6ae56c8531a21b464662a47b");
+        doc1.setServicio("ABIB");
+        doc1.setNombreProducto("ABIB 100");
+        doc1.setIdServicio(2284L);
+        doc1.setIdProducto(14302L);
+        doc1.setPrecio(new java.math.BigDecimal("100"));
+        doc1.setTipoReferencia("a");
+        doc1.setUrlLogo("/gestopago/logo/2284");
+
+        when(cacheRepository.findAll()).thenReturn(List.of(doc1));
+
+        CatalogoCacheResponseDTO resultado = service.obtenerCatalogoCacheado();
+
+        assertThat(resultado.getTotal()).isEqualTo(1);
+        assertThat(resultado.getProductos()).hasSize(1);
+        assertThat(resultado.getProductos().get(0).getProducto()).isEqualTo("ABIB 100");
+        assertThat(resultado.getProductos().get(0).getIdProducto()).isEqualTo(14302L);
+        assertThat(resultado.getProductos().get(0).getIdServicio()).isEqualTo(2284L);
+        assertThat(resultado.getProductos().get(0).getPrecio()).isEqualByComparingTo("100");
+        assertThat(resultado.getProductos().get(0).getLogoUrl())
+                .isEqualTo("https://gestopago.portalventas.net/sistema/images/gestopago/servicios/2284.png");
+        assertThat(resultado.getProductos().get(0).getReferenceImageUrl())
+                .isEqualTo("https://gestopago.portalventas.net/sistema/images/gestopago/referencias/2284.jpg");
+    }
+
+    @Test
+    @DisplayName("Si GestoPago devuelve lista vacía (código 05), no borra ni modifica los documentos en MongoDB")
+    void listaVaciaDeGestoPagoConservaMongoDb() {
+        CatalogoProductosResponse vacia = CatalogoProductosResponse.builder()
+                .mensaje(MensajeDTO.builder().codigo("05").texto("Sin resultados").build())
+                .productos(Collections.emptyList())
+                .build();
+        when(gestoPagoCatProduct.obtenerListaProductos()).thenReturn(vacia);
+        when(cacheRepository.count()).thenReturn(903L);
+
+        service.sincronizarCatalogo();
+
+        verify(cacheRepository, never()).deleteAll();
+        verify(cacheRepository, never()).save(any(CatalogoProductosCache.class));
+        verify(cacheRepository).count();
+    }
+
+    @Test
     @DisplayName("La tarea programada usa el cron de las 06:00 AM")
     void cronEsSeisDeLaManana() throws NoSuchMethodException {
         Scheduled anotacion = ProductoCatalogoServiceImpl.class
